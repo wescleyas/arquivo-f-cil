@@ -1,23 +1,42 @@
 import { createFileRoute } from "@tanstack/react-router";
-
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+import { z } from "zod";
+import FileManager from "@/components/files/file-manager";
 export const Route = createFileRoute("/")({
+  validateSearch: z.object({
+    tab: z.string().optional(),
+    folder: z.string().optional(),
+    q: z.string().optional(),
+    type: z.string().optional(),
+    sort: z.string().optional(),
+  }),
+  head: () => ({
+    meta: [
+      { title: "Folio — Seus arquivos, em ordem" },
+      {
+        name: "description",
+        content:
+          "Um espaço simples e privado para organizar, explorar e cuidar dos seus arquivos. Tudo no seu dispositivo.",
+      },
+      { property: "og:title", content: "Folio — Seus arquivos, em ordem" },
+      {
+        property: "og:description",
+        content: "Organize seus arquivos com simplicidade. Sem contas, sem nuvem, só você.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <FileManager
+      search={search}
+      updateSearch={(patch) => {
+        void navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }) });
+      }}
+    />
   );
 }

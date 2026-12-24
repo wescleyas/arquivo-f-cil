@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## App architecture
+- Keep the file manager domain and browser storage in `src/components/files`; it intentionally requires no backend and never modifies original device files.
+- Persist metadata/preferences in localStorage and imported binary content in IndexedDB; browser APIs must run only in effects or user actions to preserve SSR.
+- Use manifest-only PWA metadata, without an app-shell service worker; installability must not introduce stale preview caches.
