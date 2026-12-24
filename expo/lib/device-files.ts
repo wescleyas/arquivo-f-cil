@@ -2,12 +2,26 @@
 // there is no phone storage, so the same functions answer from an example.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { requireOptionalNativeModule } from "expo";
-import { Directory, File } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import type * as IntentLauncherModule from "expo-intent-launcher";
 import type * as SharingModule from "expo-sharing";
 import { Platform } from "react-native";
 
-import { isRemovableUri, mimeOf, nameFromUri, sortEntries, type Pending, type Snapshot } from "./files";
+import { contentUriFor, openAccessSettings } from "@/modules/storage-volumes";
+
+import {
+  isHiddenName,
+  isRemovableUri,
+  mimeOf,
+  nameFromUri,
+  phonePlaces,
+  sortEntries,
+  trimSlash,
+  type Pending,
+  type Place,
+  type Snapshot,
+  type Volume,
+} from "./files";
 
 const IntentLauncher: typeof IntentLauncherModule | null =
   Platform.OS === "android" && requireOptionalNativeModule("ExpoIntentLauncher") ? require("expo-intent-launcher") : null;
@@ -31,16 +45,15 @@ const day = 86_400_000;
 
 export const exampleSnapshot: Snapshot = {
   usbStorageDevices: 1,
+  access: "granted",
   volumes: [
-    { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null },
-    { id: "3A1F-08C2", name: "SanDisk 32 GB", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null },
+    { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null, path: "primary" },
+    { id: "3A1F-08C2", name: "SanDisk 32 GB", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null, path: "3A1F-08C2" },
   ],
 };
 
 export const exampleFolders: SavedFolder[] = [
   { uri: "exemplo://3A1F-08C2/Fotos da viagem", name: "Fotos da viagem", removable: true },
-  { uri: "exemplo://primary/Download", name: "Download", removable: false },
-  { uri: "exemplo://primary/Documentos", name: "Documentos", removable: false },
 ];
 
 const exampleExtra: SavedFolder[] = [
@@ -57,15 +70,29 @@ const exampleFiles: Record<string, [string, number, number][]> = {
     ["Boleto dezembro.pdf", 96_000, 1], ["Comprovante Pix.pdf", 54_000, 2], ["Receita de bolo.txt", 2_100, 6],
     ["Planilha de gastos.xlsx", 31_000, 12], ["Áudio da reunião.m4a", 7_800_000, 15],
   ],
-  "exemplo://primary/Documentos": [
+  "exemplo://primary/Documents": [
     ["Contrato de aluguel.pdf", 780_000, 30], ["RG frente.jpg", 1_200_000, 44], ["Currículo.docx", 64_000, 58],
   ],
   "exemplo://3A1F-08C2/Música": [["Forró pé de serra.mp3", 6_100_000, 20], ["Samba de roda.mp3", 5_400_000, 20]],
   "exemplo://primary/WhatsApp": [["Imagem recebida.jpg", 880_000, 0], ["Documento recebido.pdf", 220_000, 2]],
   "exemplo://3A1F-08C2/Fotos da viagem/Praia": [["Pôr do sol.jpg", 2_640_000, 3], ["Coqueiros.jpg", 3_050_000, 3]],
+  "exemplo://primary/DCIM/Camera": [
+    ["IMG_20261223_184502.jpg", 3_870_000, 0], ["IMG_20261222_101233.jpg", 4_210_000, 1], ["IMG_20261220_163040.jpg", 3_340_000, 3],
+    ["VID_20261220_163512.mp4", 86_400_000, 3], ["IMG_20261214_092755.jpg", 2_960_000, 9],
+  ],
+  "exemplo://primary/Pictures/Screenshots": [["Screenshot_20261221-213344.png", 640_000, 2], ["Screenshot_20261216-081902.png", 710_000, 7]],
+  "exemplo://primary/Music": [["Asa Branca.mp3", 5_900_000, 40], ["Aquarela.mp3", 6_700_000, 40]],
+  "exemplo://primary/Movies": [["Aniversário da Lúcia.mp4", 212_000_000, 18]],
 };
 
-const exampleSubfolders: Record<string, string[]> = { "exemplo://3A1F-08C2/Fotos da viagem": ["Praia"] };
+const exampleSubfolders: Record<string, string[]> = {
+  "exemplo://3A1F-08C2/Fotos da viagem": ["Praia"],
+  "exemplo://3A1F-08C2": ["Fotos da viagem", "Música"],
+  "exemplo://primary": ["Android", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "WhatsApp"],
+  "exemplo://primary/DCIM": ["Camera"],
+  "exemplo://primary/Pictures": ["Screenshots"],
+  "exemplo://primary/Android": [],
+};
 
 export async function loadSavedFolders(): Promise<SavedFolder[]> {
   if (isExample) return exampleFolders;
@@ -148,6 +175,51 @@ function exampleAttach(pending: Pending, destUri: string) {
   exampleTree.set(destUri, [...(exampleTree.get(destUri) ?? []), { ...node }]);
 }
 
+/** The address for browsing a whole volume directly; null when this phone or this install cannot. */
+export function rootUriOf(volume: Volume): string | null {
+  if (!volume.path) return null;
+  return isExample ? `exemplo://${volume.path}` : `file://${volume.path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export function canBrowse(uri: string): boolean {
+  if (isExample) return exampleTree.has(uri);
+  try {
+    return new Directory(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
+/** The whole memory and the standard folders this phone has. */
+export function phonePlacesAt(rootUri: string): Place[] {
+  let names: string[] = [];
+  try {
+    names = listFolder(rootUri).filter((entry) => entry.isFolder).map((entry) => entry.name);
+  } catch {
+    names = [];
+  }
+  const places = phonePlaces(rootUri, names);
+  // The example addresses are plain text, not encoded.
+  return isExample ? places.map((place) => ({ ...place, uri: decodeURIComponent(place.uri) })) : places;
+}
+
+/** Free and total space of the phone's memory, in bytes. */
+export function storageSpace(): { free: number; total: number } | null {
+  if (isExample) return { free: 41.3 * 1024 ** 3, total: 128 * 1024 ** 3 };
+  try {
+    const free = Paths.availableDiskSpace;
+    const total = Paths.totalDiskSpace;
+    return total > 0 ? { free, total } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sends the person to the Android screen that allows the app to see every folder. False when it cannot open. */
+export function requestPhoneAccess(): boolean {
+  return openAccessSettings();
+}
+
 /** Creates an empty folder inside a granted folder. Throws when the folder refuses changes. */
 export function createFolder(parentUri: string, name: string): void {
   if (isExample) {
@@ -196,18 +268,20 @@ export function listFolder(uri: string): Entry[] {
       }),
     );
   }
-  const items = new Directory(uri).list();
+  // On the phone's own memory the system's hidden items stay out of sight.
+  const direct = uri.startsWith("file:");
+  const items = new Directory(uri).list().filter((item) => !direct || !isHiddenName(item.name || ""));
   return sortEntries(
     items.map((item): Entry => {
       if (item instanceof File) {
         return {
-          uri: item.uri,
+          uri: trimSlash(item.uri),
           name: item.name || nameFromUri(item.uri),
           isFolder: false,
           details: () => ({ size: item.size ?? 0, modified: item.lastModified ?? null }),
         };
       }
-      return { uri: item.uri, name: item.name || nameFromUri(item.uri), isFolder: true };
+      return { uri: trimSlash(item.uri), name: item.name || nameFromUri(item.uri), isFolder: true };
     }),
   );
 }
@@ -220,8 +294,12 @@ export async function openFile(entry: Entry): Promise<OpenResult> {
   try {
     if (Platform.OS === "android") {
       if (!IntentLauncher) return "unavailable";
+      // A file reached by its place on the phone is handed over under an address the other app is allowed to read.
+      let data: string | null = entry.uri;
+      if (entry.uri.startsWith("file://")) data = contentUriFor(decodeURIComponent(entry.uri.slice("file://".length)));
+      if (!data) return "unavailable";
       await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
-        data: entry.uri,
+        data,
         type: mimeOf(entry.name),
         flags: 1, // FLAG_GRANT_READ_URI_PERMISSION: the opening app may read this one file.
       });

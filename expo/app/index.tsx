@@ -2,21 +2,26 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, FlatList, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GlassButton } from "@/components/ui/GlassButton";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import {
+  canBrowse,
   exampleSnapshot,
   isExample,
   loadSavedFolders,
+  phonePlacesAt,
   pickFolder,
+  requestPhoneAccess,
+  rootUriOf,
+  storageSpace,
   storeSavedFolders,
   type SavedFolder,
 } from "@/lib/device-files";
-import { pendriveState, pickerStartUri, volumeIdOf, type Pendrive, type Snapshot, type Volume } from "@/lib/files";
+import { formatBytes, pendriveState, pickerStartUri, volumeIdOf, type Pendrive, type Snapshot, type Volume } from "@/lib/files";
 import { success, tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { symbolProps } from "@/lib/symbols";
@@ -25,6 +30,16 @@ import { readVolumes, volumesAvailable, watchVolumes } from "@/modules/storage-v
 
 const detects = isExample || volumesAvailable;
 const BUTTON_HEIGHT = 50;
+
+const placeSymbols: Record<string, ReturnType<typeof symbolProps>> = {
+  root: symbolProps("iphone"),
+  download: symbolProps("square.and.arrow.down"),
+  camera: symbolProps("camera"),
+  pictures: symbolProps("photo", { android: "image" }),
+  movies: symbolProps("film", { android: "movie" }),
+  music: symbolProps("music.note"),
+  documents: symbolProps("doc.text"),
+};
 
 function folderIsOn(folder: SavedFolder, volume: Volume): boolean {
   return volumeIdOf(folder.uri) === volume.id || folder.uri.startsWith(`exemplo://${volume.id}/`);
@@ -80,9 +95,30 @@ export default function PlacesScreen() {
     void storeSavedFolders(next);
   }, []);
 
+  // The phone's own memory: every folder at once, after the person allows it in Android's settings.
+  const access = snapshot?.access ?? "unavailable";
+  const phone = snapshot?.volumes.find((volume) => volume.primary);
+  const phoneRoot = phone ? rootUriOf(phone) : null;
+  const places = useMemo(
+    () => (access === "granted" && phoneRoot && focused ? phonePlacesAt(phoneRoot) : []),
+    [access, focused, phoneRoot],
+  );
+  const space = useMemo(() => (places.length > 0 ? storageSpace() : null), [places]);
+
+  const allow = useCallback(() => {
+    tick();
+    if (!requestPhoneAccess()) toast.show({ message: "Não foi possível abrir a tela de permissão do Android" });
+  }, [toast]);
+
   const grant = useCallback(
     async (volume: Volume | null) => {
       tick();
+      // With every folder allowed, the pendrive opens straight away, without choosing a folder first.
+      const root = volume && access === "granted" ? rootUriOf(volume) : null;
+      if (volume && root && canBrowse(root)) {
+        open({ uri: root, name: volume.name.trim() || "Pendrive", removable: true });
+        return;
+      }
       const known = volume ? folders.find((folder) => folderIsOn(folder, volume)) : undefined;
       if (known) {
         open(known);
@@ -96,7 +132,7 @@ export default function PlacesScreen() {
       save([picked, ...folders.filter((folder) => folder.uri !== picked.uri)]);
       open(picked);
     },
-    [folders, open, save, toast],
+    [access, folders, open, save, toast],
   );
 
   const remove = useCallback(
@@ -199,6 +235,57 @@ export default function PlacesScreen() {
           ) : null}
         </View>
       </View>
+      {places.length > 0 || (access === "needed" && phoneRoot) ? (
+        <View style={readable} className="px-margin pb-item pt-group">
+          <Text accessibilityRole="header" className="text-[22px] font-bold text-foreground">
+            No celular
+          </Text>
+        </View>
+      ) : null}
+      {places.map((place, index) => (
+        <View key={place.key} style={readable} className="pl-margin pr-margin">
+          {index > 0 ? <View className="h-hairline bg-border" style={{ marginLeft: 52 }} /> : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Abrir ${place.label}`}
+            onPress={() => {
+              tick();
+              open({ uri: place.uri, name: place.label, removable: false });
+            }}
+            className="min-h-[64px] flex-row items-center gap-item active:opacity-60"
+          >
+            <View className="h-[40px] w-[40px] items-center justify-center rounded-control bg-secondary">
+              <SymbolView {...(placeSymbols[place.key] ?? symbolProps("folder.fill"))} size={22} tintColor={colors.primary} />
+            </View>
+            <View className="flex-1">
+              <Text numberOfLines={1} className="text-[17px] font-semibold text-foreground">
+                {place.label}
+              </Text>
+              {place.key === "root" && space ? (
+                <Text numberOfLines={1} className="text-[15px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                  {formatBytes(space.free)} livres de {formatBytes(space.total)}
+                </Text>
+              ) : null}
+            </View>
+            <SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />
+          </Pressable>
+        </View>
+      ))}
+      {places.length === 0 && access === "needed" && phoneRoot ? (
+        <View style={readable} className="gap-item px-margin">
+          <Text className="text-[15px] leading-[21px] text-muted-foreground">
+            Para mostrar todas as pastas da memória, o Android pede uma permissão. Na tela que abrir, ative a opção de
+            acesso a todos os arquivos e volte para cá.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={allow}
+            className="min-h-[50px] items-center justify-center self-start rounded-full bg-primary/15 px-margin active:bg-primary/20"
+          >
+            <Text className="text-[17px] font-semibold text-primary">Ver as pastas do celular</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={readable} className="px-margin pb-item pt-group">
         <Text accessibilityRole="header" className="text-[22px] font-bold text-foreground">
           Pastas liberadas

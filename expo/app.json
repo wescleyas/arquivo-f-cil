@@ -32,7 +32,10 @@
       "expo-sharing"
     ],
     "android": {
-      "package": "app.arquivofacil.fmwqfg"
+      "package": "app.arquivofacil.fmwqfg",
+      "permissions": [
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+      ]
     }
   }
 }

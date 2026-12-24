@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, pickerStartUri, sortEntries, type Volume } from "./files";
+import { folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, phonePlaces, pickerStartUri, sortEntries, type Volume } from "./files";
 
 const phone: Volume = { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null };
 const stick: Volume = { id: "3A1F-08C2", name: "SanDisk", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null };
@@ -70,5 +70,20 @@ describe("criar, copiar e mover", () => {
     expect(pasteProblem(folder, "x://a/Praia/Sul", [])).not.toBeNull();
     expect(pasteProblem(folder, "x://a/Praia%2FSul", [])).not.toBeNull();
     expect(pasteProblem(folder, "x://a/Praia grande", [])).toBeNull();
+  });
+});
+
+describe("memória do celular", () => {
+  test("mostra a memória inteira e só as pastas padrão que existem no aparelho", () => {
+    const places = phonePlaces("file:///storage/emulated/0/", ["Android", "DCIM", "download", "Minhas coisas"]);
+    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Downloads", "Câmera"]);
+    expect(places[0]?.uri).toBe("file:///storage/emulated/0");
+    expect(places[1]?.uri).toBe("file:///storage/emulated/0/download");
+  });
+  test("uma pasta não vai para dentro dela mesma, com ou sem barra no fim do endereço", () => {
+    const pending: Pending = { mode: "move", uri: "file:///storage/emulated/0/Fotos/", name: "Fotos", isFolder: true, parentUri: "file:///storage/emulated/0" };
+    expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos/Praia/", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
+    expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos2", [])).toBeNull();
+    expect(pasteProblem(pending, "file:///storage/emulated/0/", [])).toBe("Este item já está nesta pasta");
   });
 });

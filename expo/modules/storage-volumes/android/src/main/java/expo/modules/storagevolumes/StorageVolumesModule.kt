@@ -11,12 +11,16 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Lists the phone's storage volumes (internal, SD card, USB drive) and tells JS when one is
- * plugged in, mounted or removed. Reading files still goes through the system folder picker.
+ * plugged in, mounted or removed. It also reports and asks for the "all files" access that lets
+ * the app browse the phone's memory by path, and turns a path into an address another app may open.
  */
 class StorageVolumesModule : Module() {
   private var receiver: BroadcastReceiver? = null
@@ -28,6 +32,14 @@ class StorageVolumesModule : Module() {
 
     Function("getSnapshot") {
       snapshot()
+    }
+
+    Function("openAllFilesSettings") {
+      openAllFilesSettings()
+    }
+
+    Function("contentUri") { path: String ->
+      contentUri(path)
     }
 
     OnStartObserving("onChange") {
@@ -69,7 +81,8 @@ class StorageVolumesModule : Module() {
               "primary" to volume.isPrimary,
               "mounted" to (state == Environment.MEDIA_MOUNTED || state == Environment.MEDIA_MOUNTED_READ_ONLY),
               "readOnly" to (state == Environment.MEDIA_MOUNTED_READ_ONLY),
-              "initialUri" to initialUri
+              "initialUri" to initialUri,
+              "path" to volumePath(volume)
             )
           )
         }
@@ -98,8 +111,64 @@ class StorageVolumesModule : Module() {
 
     return mapOf(
       "volumes" to volumes,
-      "usbStorageDevices" to usbStorageDevices
+      "usbStorageDevices" to usbStorageDevices,
+      "access" to access()
     )
+  }
+
+  private fun volumePath(volume: android.os.storage.StorageVolume): String? {
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) volume.directory?.absolutePath else null
+    } catch (error: Exception) {
+      null
+    }
+  }
+
+  /** "granted", "needed", or "unavailable" on Android 10 and older, where this access does not exist. */
+  private fun access(): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      return "unavailable"
+    }
+    return try {
+      if (Environment.isExternalStorageManager()) "granted" else "needed"
+    } catch (error: Exception) {
+      "unavailable"
+    }
+  }
+
+  private fun openAllFilesSettings(): Boolean {
+    val context = appContext.reactContext ?: return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      return false
+    }
+    try {
+      val intent = Intent(
+        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Uri.parse("package:" + context.packageName)
+      )
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      return true
+    } catch (error: Exception) {
+      // Some phones only have the list of all apps.
+    }
+    return try {
+      val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      true
+    } catch (error: Exception) {
+      false
+    }
+  }
+
+  private fun contentUri(path: String): String? {
+    val context = appContext.reactContext ?: return null
+    return try {
+      FileProvider.getUriForFile(context, context.packageName + ".StorageVolumesFileProvider", File(path)).toString()
+    } catch (error: Exception) {
+      null
+    }
   }
 
   private fun register() {

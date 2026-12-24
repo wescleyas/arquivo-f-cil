@@ -10,9 +10,42 @@ export type Volume = {
   mounted: boolean;
   readOnly: boolean;
   initialUri: string | null;
+  /** Where the volume sits on the phone, for browsing it directly; missing on older Android and older installs. */
+  path?: string | null;
 };
 
-export type Snapshot = { volumes: Volume[]; usbStorageDevices: number };
+/** Whether the app may see every folder of the phone: allowed, still to be allowed, or not offered by this phone. */
+export type Access = "granted" | "needed" | "unavailable";
+
+export type Snapshot = { volumes: Volume[]; usbStorageDevices: number; access?: Access };
+
+export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
+
+export type Place = { key: string; label: string; uri: string };
+
+// The folders every Android phone has, under the names people call them.
+const standardFolders: [key: string, label: string, folder: string][] = [
+  ["download", "Downloads", "Download"],
+  ["camera", "Câmera", "DCIM"],
+  ["pictures", "Imagens", "Pictures"],
+  ["movies", "Vídeos", "Movies"],
+  ["music", "Músicas", "Music"],
+  ["documents", "Documentos", "Documents"],
+];
+
+/** The shortcuts of the phone's memory: the whole memory first, then each standard folder that exists on this phone. */
+export function phonePlaces(rootUri: string, folderNames: string[]): Place[] {
+  const root = trimSlash(rootUri);
+  const places: Place[] = [{ key: "root", label: "Memória interna", uri: root }];
+  for (const [key, label, folder] of standardFolders) {
+    const found = folderNames.find((name) => name.toLowerCase() === folder.toLowerCase());
+    if (found) places.push({ key, label, uri: `${root}/${encodeURIComponent(found)}` });
+  }
+  return places;
+}
+
+/** Files and folders whose name starts with a dot are the system's own, kept out of sight. */
+export const isHiddenName = (name: string) => name.startsWith(".");
 
 export type Pendrive =
   | { state: "connected"; volume: Volume }
@@ -131,14 +164,16 @@ export function folderNameProblem(name: string, existing: string[]): string | nu
 }
 
 /** Why the chosen item cannot be pasted into this folder; null when it can. Nothing is ever overwritten. */
-export function pasteProblem(pending: Pending, destUri: string, destNames: string[]): string | null {
+export function pasteProblem(pending: Pending, destination: string, destNames: string[]): string | null {
+  const destUri = trimSlash(destination);
+  const source = trimSlash(pending.uri);
   if (pending.isFolder) {
-    const inside = [pending.uri, `${pending.uri}/`, `${pending.uri}%2F`];
+    const inside = [source, `${source}/`, `${source}%2F`];
     if (destUri === inside[0] || destUri.startsWith(inside[1]) || destUri.startsWith(inside[2])) {
       return "Uma pasta não pode ir para dentro dela mesma";
     }
   }
-  if (pending.mode === "move" && destUri === pending.parentUri) return "Este item já está nesta pasta";
+  if (pending.mode === "move" && destUri === trimSlash(pending.parentUri)) return "Este item já está nesta pasta";
   if (destNames.some((item) => sameName(item, pending.name))) return "Já existe um item com este nome nesta pasta";
   return null;
 }

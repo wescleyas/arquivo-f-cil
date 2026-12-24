@@ -319,8 +319,8 @@ export default function FolderScreen() {
                 Não foi possível ler esta pasta
               </Text>
               <Text className="text-[15px] leading-[21px] text-muted-foreground">
-                O pendrive pode ter sido removido, ou a pasta precisa ser liberada de novo em
-                Locais.
+                O Android protege algumas pastas do sistema. Se não for o caso, o pendrive pode ter
+                sido removido ou o acesso precisa ser permitido de novo em Locais.
               </Text>
               <Pressable
                 accessibilityRole="button"
