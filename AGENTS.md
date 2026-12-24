@@ -33,3 +33,5 @@ use the editor.
 - Keep the file manager domain and browser storage in `src/components/files`; it intentionally requires no backend and never modifies original device files.
 - Persist metadata/preferences in localStorage and imported binary content in IndexedDB; browser APIs must run only in effects or user actions to preserve SSR.
 - Use manifest-only PWA metadata, without an app-shell service worker; installability must not introduce stale preview caches.
+- The phone app in `expo/` is independent of the web file manager and shares no code or data with it; it reads device folders only through the system folder picker (`expo-file-system`), never a broad storage permission.
+- Pendrive detection lives in the local Android module `expo/modules/storage-volumes` and is loaded optionally; every screen must keep working when it is missing (iPhone, Quick view, older installs).

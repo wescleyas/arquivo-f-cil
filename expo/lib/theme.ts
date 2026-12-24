@@ -13,37 +13,43 @@ export const hairline = StyleSheet.hairlineWidth;
 // Hex mirror of the RGB channels in global.css — change a token in both places.
 export const palette = {
   light: {
-    background: "#f2f2f7",
-    foreground: "#000000",
+    background: "#f7f8f9",
+    foreground: "#101c20",
     card: "#ffffff",
-    cardForeground: "#000000",
-    primary: "#0040dd",
+    cardForeground: "#101c20",
+    primary: "#0f4c5c",
     primaryForeground: "#ffffff",
-    secondary: "#e5e5ea",
-    secondaryForeground: "#000000",
-    muted: "#e5e5ea",
-    mutedForeground: "#5c5c61",
-    destructive: "#d70015",
+    secondary: "#e8ecee",
+    secondaryForeground: "#101c20",
+    muted: "#e8ecee",
+    mutedForeground: "#546268",
+    destructive: "#be1e1e",
     destructiveForeground: "#ffffff",
-    border: "#e7e7e8",
-    input: "#e5e5ea",
+    border: "#e0e5e7",
+    input: "#e8ecee",
   },
   dark: {
-    background: "#000000",
-    foreground: "#ffffff",
-    card: "#1c1c1e",
-    cardForeground: "#ffffff",
-    primary: "#409cff",
-    primaryForeground: "#000000",
-    secondary: "#2c2c2e",
-    secondaryForeground: "#ffffff",
-    muted: "#2c2c2e",
-    mutedForeground: "#98989d",
-    destructive: "#ff453a",
-    destructiveForeground: "#000000",
-    border: "#38383a",
-    input: "#2c2c2e",
+    background: "#0b1518",
+    foreground: "#ecf2f3",
+    card: "#132127",
+    cardForeground: "#ecf2f3",
+    primary: "#5fc4d6",
+    primaryForeground: "#061a1f",
+    secondary: "#1c2d34",
+    secondaryForeground: "#ecf2f3",
+    muted: "#1c2d34",
+    mutedForeground: "#96aab0",
+    destructive: "#ff6961",
+    destructiveForeground: "#1e0000",
+    border: "#26383f",
+    input: "#1c2d34",
   },
+} as const;
+
+// The enamelled band the pendrive reports on: its ground, the ink on it, and the lamp that comes on when one is connected.
+const bandColors = {
+  light: { ground: "#0f4c5c", ink: "#ffffff", inkSoft: "#cfdde1", ring: "#8fb0b8", lamp: "#f5a524", lampHalo: "#f5a52440", button: "#ffffff", buttonInk: "#0f4c5c" },
+  dark: { ground: "#123a45", ink: "#ffffff", inkSoft: "#c5d6da", ring: "#7fa1a9", lamp: "#f5a524", lampHalo: "#f5a52440", button: "#ecf2f3", buttonInk: "#0b2a33" },
 } as const;
 
 export type ColorScheme = keyof typeof palette;
@@ -56,6 +62,10 @@ export function useAppColorScheme(): ColorScheme {
 
 export function useThemeColors(): ThemeColors {
   return palette[useAppColorScheme()];
+}
+
+export function useBandColors() {
+  return bandColors[useAppColorScheme()];
 }
 
 /**

@@ -1,0 +1,116 @@
+// Rules of the file browser that need no phone: what counts as a connected pendrive, how entries sort and read.
+
+export type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "archive" | "doc";
+
+export type Volume = {
+  id: string;
+  name: string;
+  removable: boolean;
+  primary: boolean;
+  mounted: boolean;
+  readOnly: boolean;
+  initialUri: string | null;
+};
+
+export type Snapshot = { volumes: Volume[]; usbStorageDevices: number };
+
+export type Pendrive =
+  | { state: "connected"; volume: Volume }
+  | { state: "preparing" }
+  | { state: "none" };
+
+/** A removable volume that is mounted is ready; a USB storage device without one is still being prepared. */
+export function pendriveState(snapshot: Snapshot): Pendrive {
+  const volume = snapshot.volumes.find((item) => item.removable && !item.primary && item.mounted);
+  if (volume) return { state: "connected", volume };
+  if (snapshot.usbStorageDevices > 0) return { state: "preparing" };
+  return { state: "none" };
+}
+
+/** Where the system folder picker should open for a volume; null lets the system decide. */
+export function pickerStartUri(volume: Volume): string | null {
+  if (volume.initialUri) return volume.initialUri;
+  if (volume.primary) return null;
+  return `content://com.android.externalstorage.documents/document/${volume.id}%3A`;
+}
+
+/** The volume a granted Android folder lives on: "primary" for the phone, the volume id for a pendrive or card. */
+export function volumeIdOf(uri: string): string | null {
+  const match = /com\.android\.externalstorage\.documents\/tree\/([^/%:]+)(?:%3A|:)/i.exec(uri);
+  return match?.[1] ?? null;
+}
+
+export function isRemovableUri(uri: string): boolean {
+  const id = volumeIdOf(uri);
+  return id != null && id.toLowerCase() !== "primary";
+}
+
+const extensions: Record<string, Kind> = {
+  jpg: "image", jpeg: "image", png: "image", webp: "image", gif: "image", heic: "image", bmp: "image", svg: "image",
+  mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", flac: "audio", aac: "audio",
+  mp4: "video", mov: "video", webm: "video", mkv: "video", avi: "video", "3gp": "video",
+  pdf: "pdf",
+  zip: "archive", rar: "archive", "7z": "archive", tar: "archive", gz: "archive",
+};
+
+export function kindOf(name: string, isFolder = false): Kind {
+  if (isFolder) return "folder";
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  return extensions[extension] ?? "doc";
+}
+
+const mimes: Record<string, string> = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic",
+  mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac",
+  mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
+  pdf: "application/pdf", zip: "application/zip", txt: "text/plain", csv: "text/csv",
+  doc: "application/msword", xls: "application/vnd.ms-excel",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+export function mimeOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  return mimes[extension] ?? "*/*";
+}
+
+export function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = size / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const text = value >= 10 || Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1).replace(".", ",");
+  return `${text} ${units[unit]}`;
+}
+
+export function shortDate(time: number): string {
+  const date = new Date(time);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${two(date.getFullYear() % 100)}`;
+}
+
+/** Folders first, then names in the order people read them (Foto 2 before Foto 10). */
+export function sortEntries<T extends { name: string; isFolder: boolean }>(entries: T[]): T[] {
+  return [...entries].sort((a, b) => {
+    if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
+    return a.name.localeCompare(b.name, "pt-BR", { numeric: true, sensitivity: "base" });
+  });
+}
+
+/** The last readable part of a folder address, for a folder the system gave no name. */
+export function nameFromUri(uri: string): string {
+  let text = uri;
+  try {
+    text = decodeURIComponent(uri);
+  } catch {
+    // Keep the raw address.
+  }
+  const part = text.replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
+  return part.trim() || "Pasta";
+}
