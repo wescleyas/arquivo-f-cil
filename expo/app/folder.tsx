@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ListRenderItem } from "react-native";
 import { Alert, BackHandler, FlatList, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EntryItem } from "@/components/files/EntryItem";
+import { EXTRACT_BAR_HEIGHT, ExtractBar } from "@/components/files/ExtractBar";
 import { FolderEmpty, FolderError, FolderLoading } from "@/components/files/FolderStates";
 import { PASTE_BAR_HEIGHT, PasteBar } from "@/components/files/PasteBar";
 import { GridGap, RowDivider } from "@/components/files/rows";
@@ -11,11 +13,12 @@ import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/Selection
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { isExample, openFile, pasteEntry, removeEntry, type OpenResult } from "@/lib/device-files";
-import { isAtOrUnder, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
+import { isAtOrUnder, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
 import { impact, success, tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
 import { space, useThemeColors } from "@/lib/theme";
+import { useExtract } from "@/lib/use-extract";
 import { useFolderEntries } from "@/lib/use-folder-entries";
 import { toggleViewMode, useViewMode, viewToggle } from "@/lib/view-mode";
 
@@ -38,12 +41,14 @@ export default function FolderScreen() {
   const { state, entries, retry } = useFolderEntries(uri);
   const [busy, setBusy] = useState(false);
   const pending = usePending();
+  const { extracting, extract, offer } = useExtract(uri, entries);
 
   // The addresses being selected; null while the folder is simply being browsed.
   const [selection, setSelection] = useState<string[] | null>(null);
   const selecting = selection !== null;
-  const chosen = useMemo(() => entries.filter((entry) => selection?.includes(entry.uri)), [entries, selection]);
-  const dock = selecting ? SELECTION_BAR_HEIGHT : pending ? PASTE_BAR_HEIGHT : 0;
+  const selected = useMemo(() => new Set(selection), [selection]);
+  const chosen = useMemo(() => entries.filter((entry) => selected.has(entry.uri)), [entries, selected]);
+  const dock = extracting ? EXTRACT_BAR_HEIGHT : selecting ? SELECTION_BAR_HEIGHT : pending ? PASTE_BAR_HEIGHT : 0;
   useToastClearance(dock ? dock + 16 : 0);
 
   // On Android the back button leaves the selection before it leaves the folder.
@@ -63,10 +68,15 @@ export default function FolderScreen() {
         router.push({ pathname: "/folder", params: { uri: entry.uri, name: entry.name } });
         return;
       }
+      // A zip is opened by taking its files out.
+      if (isZip(entry.name)) {
+        offer(entry);
+        return;
+      }
       const message = openMessages[await openFile(entry)];
       if (message) toast.show({ message });
     },
-    [router, toast],
+    [offer, router, toast],
   );
 
   const select = useCallback((entry: Entry) => {
@@ -202,8 +212,31 @@ export default function FolderScreen() {
   const toggle = viewToggle(mode);
   const grid = mode === "grid";
 
+  // The same functions from one drawing to the next, so only the items that changed are drawn again.
+  const open = useCallback((entry: Entry) => void press(entry), [press]);
+  const chooseOne = useCallback((entry: Entry, action: Pending["mode"]) => choose([entry], action), [choose]);
+  const removeOne = useCallback((entry: Entry) => remove([entry]), [remove]);
+  const renderItem = useCallback<ListRenderItem<Entry>>(
+    ({ item }) => (
+      <EntryItem
+        entry={item}
+        mode={mode}
+        selecting={selecting}
+        selected={selected.has(item.uri)}
+        onPress={open}
+        onSelect={select}
+        onRename={rename}
+        onChoose={chooseOne}
+        onDelete={removeOne}
+        onExtract={extract}
+      />
+    ),
+    [chooseOne, extract, mode, open, removeOne, rename, select, selected, selecting],
+  );
+
   return (
-    <View className="flex-1 bg-background">
+    // The list ends above the phone's own bar at the bottom, so nothing scrolls underneath it.
+    <View className="flex-1 bg-background" style={{ paddingBottom: insets.bottom }}>
       <Stack.Screen
         options={{
           headerShown: true,
@@ -247,8 +280,11 @@ export default function FolderScreen() {
         columnWrapperStyle={grid ? [readable, { gap: space.item, paddingHorizontal: space.margin }] : undefined}
         keyExtractor={(entry) => entry.uri}
         contentInsetAdjustmentBehavior="automatic"
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={7}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 32 + (dock ? dock + 32 : 0),
+          paddingBottom: 24 + (dock ? dock + 40 : 0),
           paddingTop: grid ? space.item : space.stack,
         }}
         ItemSeparatorComponent={grid ? GridGap : RowDivider}
@@ -261,21 +297,11 @@ export default function FolderScreen() {
             <FolderEmpty />
           )
         }
-        renderItem={({ item }) => (
-          <EntryItem
-            entry={item}
-            mode={mode}
-            selecting={selecting}
-            selected={selection?.includes(item.uri) ?? false}
-            onPress={(entry) => void press(entry)}
-            onSelect={select}
-            onRename={rename}
-            onChoose={(entry, action) => choose([entry], action)}
-            onDelete={(entry) => remove([entry])}
-          />
-        )}
+        renderItem={renderItem}
       />
-      {selecting ? (
+      {extracting ? (
+        <ExtractBar extracting={extracting} />
+      ) : selecting ? (
         <SelectionBar
           count={chosen.length}
           onCopy={() => choose(chosen, "copy")}

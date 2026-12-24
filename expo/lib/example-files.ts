@@ -1,6 +1,6 @@
 // The example the app shows where there is no phone storage, such as Quick view: a phone memory kept as one
 // changeable tree, so browsing, creating, renaming, copying, moving and deleting can all be tried.
-import { isAtOrUnder, sortEntries, type Entry, type PendingItem, type Snapshot } from "./files";
+import { hasPreview, isAtOrUnder, sortEntries, type Entry, type Extraction, type PendingItem, type Snapshot } from "./files";
 
 const day = 86_400_000;
 
@@ -102,7 +102,54 @@ export function exampleList(uri: string): Entry[] {
         name: node.name,
         isFolder: false,
         details: () => ({ size: node.size, modified: Date.now() - node.daysAgo * day }),
+        preview: hasPreview(node.name) ? examplePicture(node.name) : undefined,
       };
     }),
   );
+}
+
+/** A small drawn landscape standing for a photo of the example, different for each name. */
+function examplePicture(name: string): string {
+  let seed = 0;
+  for (const letter of name) seed = (seed * 31 + letter.charCodeAt(0)) % 360;
+  const sun = 30 + (seed % 60);
+  const picture =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice">` +
+    `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${seed},55%,62%)"/>` +
+    `<stop offset="1" stop-color="hsl(${(seed + 40) % 360},70%,84%)"/></linearGradient></defs>` +
+    `<rect width="120" height="90" fill="url(#s)"/><circle cx="${sun}" cy="30" r="11" fill="hsl(45,95%,88%)"/>` +
+    `<path d="M0 68 L34 44 L62 62 L88 40 L120 64 V90 H0Z" fill="hsl(${(seed + 150) % 360},32%,36%)"/>` +
+    `<path d="M0 78 L44 60 L80 74 L120 58 V90 H0Z" fill="hsl(${(seed + 150) % 360},36%,26%)"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(picture)}`;
+}
+
+// What the zips of the example hold, leftovers of other computers included, so the extraction can be tried.
+const exampleZips: Record<string, string[]> = {
+  "Fotos.zip": [
+    "Fotos/", "Fotos/Chegada.jpg", "Fotos/Feira de São Joaquim.jpg", "Fotos/Vídeos/", "Fotos/Vídeos/Barco.mp4",
+    "Fotos/Lista de lugares.txt", "__MACOSX/Fotos/._Chegada.jpg", "Fotos/.DS_Store",
+  ],
+};
+
+/** The names inside a zip of the example. */
+export const exampleZipEntries = (name: string) => exampleZips[name] ?? ["Leia-me.txt", "Imagens/Capa.jpg"];
+
+/** Puts the planned contents of a zip into the example, as a new folder. */
+export function exampleExtract(parentUri: string, plan: Extraction) {
+  const rootUri = `${parentUri}/${plan.folder}`;
+  exampleCreateFolder(parentUri, plan.folder);
+  for (const entry of plan.entries) {
+    const parts = entry.replace(/\\/g, "/").slice(plan.strip).split("/").filter(Boolean);
+    const isFolder = entry.endsWith("/");
+    let uri = rootUri;
+    parts.forEach((name, index) => {
+      const last = index === parts.length - 1;
+      const siblings = exampleTree.get(uri) ?? [];
+      if (!siblings.some((node) => node.name === name)) {
+        if (last && !isFolder) exampleTree.set(uri, [...siblings, { name, isFolder: false, size: 900_000 + name.length * 137_000, daysAgo: 9 }]);
+        else exampleCreateFolder(uri, name);
+      }
+      uri = `${uri}/${name}`;
+    });
+  }
 }

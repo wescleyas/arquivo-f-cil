@@ -22,6 +22,8 @@ export type Entry = {
   isFolder: boolean;
   /** Read when the row is drawn, so a folder with thousands of files opens at once. */
   details?: () => { size: number; modified: number | null };
+  /** For a photo or a video, the address its small picture is drawn from. */
+  preview?: string;
 };
 
 export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
@@ -110,13 +112,24 @@ export function shortDate(time: number): string {
   return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${two(date.getFullYear() % 100)}`;
 }
 
+// One comparer for the whole app: building one per comparison makes a folder of thousands of files slow to open.
+const byName = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
 /** Folders first, then names in the order people read them (Foto 2 before Foto 10). */
 export function sortEntries<T extends { name: string; isFolder: boolean }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => {
     if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-    return a.name.localeCompare(b.name, "pt-BR", { numeric: true, sensitivity: "base" });
+    return byName.compare(a.name, b.name);
   });
 }
+
+/** Whether a file shows its own picture in place of an icon: photos and videos do. */
+export function hasPreview(name: string): boolean {
+  const kind = kindOf(name);
+  return kind === "image" || kind === "video";
+}
+
+export const isZip = (name: string) => extensionOf(name) === "zip";
 
 /** The last readable part of a folder address, for a folder the system gave no name. */
 export function nameFromUri(uri: string): string {
@@ -186,3 +199,57 @@ export function selectionTitle(count: number): string {
 /** The selection after a tap on an item: in if it was out, out if it was in. */
 export const toggleSelected = (selected: string[], uri: string) =>
   selected.includes(uri) ? selected.filter((item) => item !== uri) : [...selected, uri];
+
+/** The first free name in a folder: the name itself, then "name (2)", "name (3)"… */
+export function freeName(name: string, existing: string[]): string {
+  let candidate = name;
+  for (let number = 2; existing.some((item) => sameName(item, candidate)); number += 1) candidate = `${name} (${number})`;
+  return candidate;
+}
+
+/** Where a zip's contents go: the new folder, the entries worth taking and how much of each path the folder replaces. */
+export type Extraction = {
+  folder: string;
+  /** The zip's own entry names to take out, as the zip writes them. */
+  entries: string[];
+  /** How many leading characters of each entry the new folder stands for. */
+  strip: number;
+  files: number;
+};
+
+// What computers leave inside zips that nobody asked for.
+const junkNames = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+
+function worthTaking(path: string): boolean {
+  if (path.startsWith("/") || /^[a-z]:/i.test(path)) return false;
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 0) return false;
+  return !parts.some((part) => part === ".." || part === "__MACOSX" || part.startsWith("._") || junkNames.has(part.toLowerCase()));
+}
+
+/**
+ * Plans the extraction of a zip into the folder it sits in. Everything goes into one new folder, never loose and
+ * never over something that exists: a zip that already holds a single folder becomes that folder, any other becomes
+ * a folder with the zip's name. Leftovers of other systems and paths that point outside stay behind.
+ * Null when nothing in the zip is worth taking.
+ */
+export function planExtraction(zipName: string, entryNames: string[], existing: string[]): Extraction | null {
+  const kept = entryNames
+    .map((name) => ({ name, path: name.replace(/\\/g, "/") }))
+    .filter((entry) => worthTaking(entry.path));
+  const files = kept.filter((entry) => !entry.path.endsWith("/"));
+  if (files.length === 0) return null;
+  const tops = new Set(kept.map((entry) => entry.path.split("/")[0] ?? ""));
+  const top = tops.size === 1 ? [...tops][0] : undefined;
+  // One folder holding everything: it is the result, not a folder inside another with the same content.
+  const wrapped = top !== undefined && files.every((entry) => entry.path.startsWith(`${top}/`));
+  const dot = zipName.lastIndexOf(".");
+  const base = (wrapped ? top : dot > 0 ? zipName.slice(0, dot) : zipName).trim().replace(/[\\/:*?"<>|]/g, "-") || "Arquivos extraídos";
+  const strip = wrapped ? top.length + 1 : 0;
+  return {
+    folder: freeName(base, existing),
+    entries: kept.filter((entry) => entry.path.length > strip).map((entry) => entry.name),
+    strip,
+    files: files.length,
+  };
+}

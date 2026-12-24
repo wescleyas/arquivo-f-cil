@@ -9,12 +9,18 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.charset.Charset
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
- * the app browse that memory by path, and turns a path into an address another app may open.
+ * the app browse that memory by path, turns a path into an address another app may open, and reads and
+ * extracts zip files without loading them into memory.
  */
 class StorageVolumesModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -30,6 +36,89 @@ class StorageVolumesModule : Module() {
 
     Function("contentUri") { path: String ->
       contentUri(path)
+    }
+
+    Events("onExtractProgress")
+
+    AsyncFunction("zipEntries") { path: String ->
+      withZip(path) { zip -> zip.entries().toList().map { it.name } }
+    }
+
+    AsyncFunction("extractZip") { path: String, destination: String, entries: List<String>, strip: Int ->
+      extractZip(path, destination, entries, strip)
+    }
+  }
+
+  /** Opens a zip whose names are UTF-8, or, failing that, written the way old programs wrote them. */
+  private fun <T> withZip(path: String, block: (ZipFile) -> T): T {
+    val file = File(path)
+    try {
+      return ZipFile(file, Charsets.UTF_8).use(block)
+    } catch (error: IllegalArgumentException) {
+      // A name that is not UTF-8: read again below.
+    } catch (error: ZipException) {
+      // Some Android versions report such a name this way.
+    }
+    val legacy = if (Charset.isSupported("IBM437")) Charset.forName("IBM437") else Charsets.ISO_8859_1
+    return ZipFile(file, legacy).use(block)
+  }
+
+  /**
+   * Writes the named entries into a new folder, each without its first `strip` characters. The folder must not
+   * exist, nothing is written outside it, and a failure leaves no half-extracted folder behind.
+   */
+  private fun extractZip(path: String, destination: String, entries: List<String>, strip: Int): Int {
+    val target = File(destination)
+    if (target.exists()) {
+      throw IOException("The destination already exists")
+    }
+    try {
+      return withZip(path) { zip ->
+        val wanted = entries.toHashSet()
+        // Every name is read before anything is written, so a zip with unreadable names fails with nothing done.
+        val chosen = zip.entries().toList().filter { wanted.contains(it.name) }
+        if (!target.mkdirs() && !target.isDirectory) {
+          throw IOException("The destination cannot be created")
+        }
+        val root = target.canonicalPath + File.separator
+        val buffer = ByteArray(64 * 1024)
+        var done = 0
+        for (entry in chosen) {
+          done += 1
+          val relative = entry.name.replace('\\', '/').drop(strip).trim('/')
+          if (relative.isEmpty()) {
+            continue
+          }
+          val output = File(target, relative)
+          if (!output.canonicalPath.startsWith(root)) {
+            continue
+          }
+          if (entry.isDirectory) {
+            output.mkdirs()
+          } else {
+            output.parentFile?.mkdirs()
+            zip.getInputStream(entry).use { input ->
+              FileOutputStream(output).use { stream ->
+                while (true) {
+                  val read = input.read(buffer)
+                  if (read < 0) break
+                  stream.write(buffer, 0, read)
+                }
+              }
+            }
+            if (entry.time > 0) {
+              output.setLastModified(entry.time)
+            }
+          }
+          if (done % 20 == 0 || done == chosen.size) {
+            sendEvent("onExtractProgress", mapOf("done" to done, "total" to chosen.size))
+          }
+        }
+        chosen.size
+      }
+    } catch (error: Exception) {
+      target.deleteRecursively()
+      throw error
     }
   }
 

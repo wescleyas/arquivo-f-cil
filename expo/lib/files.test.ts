@@ -14,8 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending,
-} from "./files";
+  type Pending, freeName, hasPreview, isZip, planExtraction } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -133,5 +132,50 @@ describe("seleção múltipla", () => {
   test("vários itens não vão para dentro de uma pasta que está entre eles", () => {
     expect(pasteProblem(several, "x://a/Praia/Sul", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
     expect(pasteProblem({ ...several, mode: "move" }, "x://a", [])).toBe("Estes itens já estão nesta pasta");
+  });
+});
+
+describe("miniaturas", () => {
+  test("só fotos e vídeos mostram a própria imagem", () => {
+    expect(hasPreview("Praia.JPG")).toBe(true);
+    expect(hasPreview("Festa.mp4")).toBe(true);
+    expect(hasPreview("Boleto.pdf")).toBe(false);
+    expect(hasPreview("Música.mp3")).toBe(false);
+  });
+});
+
+describe("extrair zip", () => {
+  test("só arquivos .zip são extraídos", () => {
+    expect(isZip("Fotos.ZIP")).toBe(true);
+    expect(isZip("Fotos.rar")).toBe(false);
+  });
+  test("arquivos soltos vão para uma pasta com o nome do zip", () => {
+    expect(planExtraction("Fotos.zip", ["a.jpg", "b.jpg", "Notas/c.txt"], [])).toEqual({
+      folder: "Fotos",
+      entries: ["a.jpg", "b.jpg", "Notas/c.txt"],
+      strip: 0,
+      files: 3,
+    });
+  });
+  test("um zip que já traz uma pasta única vira essa pasta, sem pasta dentro de pasta", () => {
+    expect(planExtraction("baixado (1).zip", ["Viagem/", "Viagem/a.jpg", "Viagem/Praia/b.jpg"], [])).toEqual({
+      folder: "Viagem",
+      entries: ["Viagem/a.jpg", "Viagem/Praia/b.jpg"],
+      strip: 7,
+      files: 2,
+    });
+  });
+  test("nunca substitui uma pasta que já existe: ganha um número", () => {
+    expect(planExtraction("Fotos.zip", ["a.jpg"], ["Fotos", "fotos (2)"])?.folder).toBe("Fotos (3)");
+    expect(freeName("Fotos", ["Outra"])).toBe("Fotos");
+  });
+  test("sobras de outros sistemas e caminhos para fora da pasta ficam de fora", () => {
+    const plan = planExtraction("Pacote.zip", ["__MACOSX/._a.jpg", ".DS_Store", "Thumbs.db", "../fora.txt", "/etc/x", "C:\\x.txt", "pasta\\a.jpg"], []);
+    expect(plan?.entries).toEqual(["pasta\\a.jpg"]);
+    expect(plan?.folder).toBe("pasta");
+  });
+  test("um zip sem nada aproveitável não cria pasta", () => {
+    expect(planExtraction("Vazio.zip", ["__MACOSX/", ".DS_Store"], [])).toBeNull();
+    expect(planExtraction("Vazio.zip", [], [])).toBeNull();
   });
 });

@@ -8,19 +8,28 @@ import type { symbolProps } from "@/lib/symbols";
 import { hairline, space, useThemeColors } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
+import { Preview, type PreviewSource } from "./Preview";
+
 type Symbol = ReturnType<typeof symbolProps>;
 
-/** The rounded square that carries an item's icon, washed in the item's own hue. */
-export function IconTile({ symbol, tint, size = 40 }: { symbol: Symbol; tint: string; size?: number }) {
+type IconTileProps = { symbol: Symbol; tint: string; size?: number; preview?: PreviewSource };
+
+/** The rounded square that carries an item's icon, washed in the item's own hue; a photo or video covers it with its picture. */
+export function IconTile({ symbol, tint, size = 40, preview }: IconTileProps) {
   return (
     <View
-      className="items-center justify-center rounded-control"
+      className="items-center justify-center overflow-hidden rounded-control"
       style={{ width: size, height: size, backgroundColor: `${tint}24` }}
     >
-      <SymbolView {...symbol} size={Math.round(size * 0.55)} tintColor={tint} />
+      <Preview source={preview}>
+        <SymbolView {...symbol} size={Math.round(size * 0.55)} tintColor={tint} />
+      </Preview>
     </View>
   );
 }
+
+/** The height of the top of a tile, where the item's icon or its own picture goes. */
+const TILE_PICTURE_HEIGHT = 88;
 
 /** The hairline between two rows, starting where the row's text starts. */
 export function RowDivider() {
@@ -57,6 +66,8 @@ export type ItemProps = {
   symbol: Symbol;
   tint: string;
   title: string;
+  /** The item's own picture, for a photo or a video. */
+  preview?: PreviewSource;
   subtitle?: string | null;
   /** A short fact at the end of a row, such as a date; the grid leaves it out. */
   meta?: string | null;
@@ -69,7 +80,7 @@ export type ItemProps = {
 };
 
 /** One item as a line of a list. */
-export function ItemRow({ symbol, tint, title, subtitle, meta, trailing, label, selected, onPress, onLongPress }: ItemProps) {
+export function ItemRow({ symbol, tint, title, preview, subtitle, meta, trailing, label, selected, onPress, onLongPress }: ItemProps) {
   return (
     <View style={readable} className={cn("flex-row items-center pl-margin pr-stack", selected && "bg-primary/10")}>
       <Pressable
@@ -80,7 +91,7 @@ export function ItemRow({ symbol, tint, title, subtitle, meta, trailing, label, 
         onLongPress={onLongPress}
         className="min-h-[64px] flex-1 flex-row items-center gap-item active:opacity-60"
       >
-        <IconTile symbol={symbol} tint={tint} />
+        <IconTile symbol={symbol} tint={tint} preview={preview} />
         <View className="flex-1">
           <Text numberOfLines={1} className="text-[17px] font-semibold text-foreground">
             {title}
@@ -103,7 +114,7 @@ export function ItemRow({ symbol, tint, title, subtitle, meta, trailing, label, 
 }
 
 /** One item as a tile of the two-column grid. */
-export function ItemTile({ symbol, tint, title, subtitle, trailing, label, selected, onPress, onLongPress }: ItemProps) {
+export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, label, selected, onPress, onLongPress }: ItemProps) {
   const colors = useThemeColors();
   const width = useTileWidth();
   return (
@@ -114,22 +125,29 @@ export function ItemTile({ symbol, tint, title, subtitle, trailing, label, selec
       onPress={onPress}
       onLongPress={onLongPress}
       style={{ width, borderWidth: hairline, borderColor: selected ? colors.primary : colors.border }}
-      className={cn("rounded-card p-item active:opacity-70", selected ? "bg-primary/10" : "bg-card")}
+      className={cn("overflow-hidden rounded-card active:opacity-70", selected ? "bg-primary/10" : "bg-card")}
     >
-      <View className="flex-row items-start justify-between">
-        <IconTile symbol={symbol} tint={tint} size={48} />
-        <View style={{ marginTop: -8, marginRight: -8 }} className="min-h-[44px] min-w-[44px] items-center justify-center">
+      {/* Every tile leads with a wash of the item's hue: its icon on it, or its own picture edge to edge. */}
+      <View className="items-center justify-center" style={{ height: TILE_PICTURE_HEIGHT, backgroundColor: `${tint}24` }}>
+        <Preview source={preview}>
+          <SymbolView {...symbol} size={34} tintColor={tint} />
+        </Preview>
+        <View className="absolute right-0 top-0 min-h-[44px] min-w-[44px] items-center justify-center">
+          {/* On a picture the menu needs a ground of its own to stay readable. */}
+          {preview ? <View className="absolute h-[30px] w-[30px] rounded-full bg-card/85" /> : null}
           {trailing}
         </View>
       </View>
-      <Text numberOfLines={2} className="mt-item min-h-[40px] text-[15px] font-semibold leading-[20px] text-foreground">
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text numberOfLines={1} className="mt-inline text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-          {subtitle}
+      <View className="p-item">
+        <Text numberOfLines={2} className="min-h-[40px] text-[15px] font-semibold leading-[20px] text-foreground">
+          {title}
         </Text>
-      ) : null}
+        {subtitle ? (
+          <Text numberOfLines={1} className="mt-inline text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 }

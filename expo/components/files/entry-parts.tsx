@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AnchoredMenu } from "@/components/native/AnchoredMenu";
-import type { Entry, Pending } from "@/lib/files";
+import { isZip, type Entry, type Pending } from "@/lib/files";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 
@@ -12,10 +12,12 @@ export type EntryActions = {
   onRename: (entry: Entry) => void;
   onChoose: (entry: Entry, mode: Pending["mode"]) => void;
   onDelete: (entry: Entry) => void;
+  /** Offered for zip files only. */
+  onExtract: (entry: Entry) => void;
 };
 
 /** The three dots of an item, opening what can be done with it. */
-export function EntryMenu({ entry, onRename, onChoose, onDelete }: EntryActions & { entry: Entry }) {
+export function EntryMenu({ entry, onRename, onChoose, onDelete, onExtract }: EntryActions & { entry: Entry }) {
   const colors = useThemeColors();
   const [open, setOpen] = useState(false);
   return (
@@ -30,6 +32,9 @@ export function EntryMenu({ entry, onRename, onChoose, onDelete }: EntryActions 
         open={open}
         onClose={() => setOpen(false)}
         items={[
+          ...(!entry.isFolder && isZip(entry.name)
+            ? [{ label: "Extrair aqui", icon: "archivebox" as const, onPress: () => onExtract(entry) }]
+            : []),
           { label: "Renomear", icon: "pencil", onPress: () => onRename(entry) },
           { label: "Copiar", icon: "doc.on.doc", onPress: () => onChoose(entry, "copy") },
           { label: "Mover", icon: "folder", onPress: () => onChoose(entry, "move") },

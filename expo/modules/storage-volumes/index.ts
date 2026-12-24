@@ -1,6 +1,6 @@
 /**
  * The phone's own memory, Android only: where it sits, whether the app may see every folder, the screen that
- * allows it and addresses other apps may open. Missing on iOS, in Quick view and in an app built before this module.
+ * allows it, addresses other apps may open and zip extraction. Missing on iOS, in Quick view and in an app built before this module.
  */
 import { requireOptionalNativeModule } from "expo";
 
@@ -11,7 +11,13 @@ type NativeVolumes = {
   // Missing in an installed app built before the phone's memory could be browsed.
   openAllFilesSettings?(): boolean;
   contentUri?(path: string): string | null;
+  // Missing in an installed app built before zips could be extracted.
+  zipEntries?(path: string): Promise<string[]>;
+  extractZip?(path: string, destination: string, entries: string[], strip: number): Promise<number>;
+  addListener?(event: "onExtractProgress", listener: (progress: ExtractProgress) => void): { remove(): void };
 };
+
+export type ExtractProgress = { done: number; total: number };
 
 const native = requireOptionalNativeModule<NativeVolumes>("LovableStorageVolumes");
 
@@ -40,5 +46,31 @@ export function contentUriFor(path: string): string | null {
     return native?.contentUri?.(path) ?? null;
   } catch {
     return null;
+  }
+}
+
+/** Whether this install can read and extract zip files. */
+export const zipAvailable = native?.zipEntries != null && native.extractZip != null;
+
+/** The names of everything inside a zip, as the zip writes them. Rejects when the file is not a readable zip. */
+export async function zipEntryNames(path: string): Promise<string[]> {
+  if (!native?.zipEntries) throw new Error("unavailable");
+  return native.zipEntries(path);
+}
+
+/** Writes the named entries of a zip into a new folder, telling how far it is along the way. */
+export async function extractZipTo(
+  path: string,
+  destination: string,
+  entries: string[],
+  strip: number,
+  onProgress?: (progress: ExtractProgress) => void,
+): Promise<void> {
+  if (!native?.extractZip) throw new Error("unavailable");
+  const subscription = onProgress ? native.addListener?.("onExtractProgress", onProgress) : undefined;
+  try {
+    await native.extractZip(path, destination, entries, strip);
+  } finally {
+    subscription?.remove();
   }
 }

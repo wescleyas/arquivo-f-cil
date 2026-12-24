@@ -6,21 +6,25 @@ import type * as IntentLauncherModule from "expo-intent-launcher";
 import type * as SharingModule from "expo-sharing";
 import { Platform } from "react-native";
 
-import { contentUriFor, openAccessSettings } from "@/modules/storage-volumes";
+import { contentUriFor, extractZipTo, openAccessSettings, zipAvailable, zipEntryNames, type ExtractProgress } from "@/modules/storage-volumes";
 
 import {
   exampleAttach,
   exampleCreateFolder,
   exampleDetach,
+  exampleExtract,
   exampleHas,
   exampleList,
   exampleRename,
+  exampleZipEntries,
 } from "./example-files";
 import {
+  hasPreview,
   isHiddenName,
   mimeOf,
   nameFromUri,
   phonePlaces,
+  planExtraction,
   sortEntries,
   trimSlash,
   type Entry,
@@ -133,16 +137,51 @@ export function listFolder(uri: string): Entry[] {
   return sortEntries(
     items.map((item): Entry => {
       if (item instanceof File) {
+        const name = item.name || nameFromUri(item.uri);
         return {
           uri: trimSlash(item.uri),
-          name: item.name || nameFromUri(item.uri),
+          name,
           isFolder: false,
           details: () => ({ size: item.size ?? 0, modified: item.lastModified ?? null }),
+          preview: hasPreview(name) ? item.uri : undefined,
         };
       }
       return { uri: trimSlash(item.uri), name: item.name || nameFromUri(item.uri), isFolder: true };
     }),
   );
+}
+
+export type Extracted = { folder: string; uri: string; files: number };
+
+/** Why a zip was not extracted: this install cannot, the zip holds nothing worth taking, or reading it failed. */
+export type ExtractFailure = "unavailable" | "empty" | "failed";
+
+/**
+ * Extracts a zip into a new folder beside it, as `planExtraction` decides. Answers the new folder, or why not.
+ * `existing` are the names already in the folder, so nothing is ever overwritten.
+ */
+export async function extractZip(
+  entry: Entry,
+  parentUri: string,
+  existing: string[],
+  onProgress?: (progress: ExtractProgress) => void,
+): Promise<Extracted | ExtractFailure> {
+  if (isExample) {
+    const plan = planExtraction(entry.name, exampleZipEntries(entry.name), existing);
+    if (!plan) return "empty";
+    exampleExtract(parentUri, plan);
+    return { folder: plan.folder, uri: `${parentUri}/${plan.folder}`, files: plan.files };
+  }
+  if (!zipAvailable || !entry.uri.startsWith("file://")) return "unavailable";
+  try {
+    const path = (uri: string) => decodeURIComponent(uri.slice("file://".length));
+    const plan = planExtraction(entry.name, await zipEntryNames(path(entry.uri)), existing);
+    if (!plan) return "empty";
+    await extractZipTo(path(entry.uri), `${path(trimSlash(parentUri))}/${plan.folder}`, plan.entries, plan.strip, onProgress);
+    return { folder: plan.folder, uri: `${trimSlash(parentUri)}/${encodeURIComponent(plan.folder)}`, files: plan.files };
+  } catch {
+    return "failed";
+  }
 }
 
 export type OpenResult = "opened" | "example" | "unavailable" | "failed";

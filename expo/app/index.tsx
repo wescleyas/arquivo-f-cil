@@ -46,9 +46,10 @@ export default function PlacesScreen() {
   }, [toast]);
 
   return (
-    <View className="flex-1 bg-background">
+    // The screen ends above the phone's own bar at the bottom, so nothing scrolls underneath it.
+    <View className="flex-1 bg-background" style={{ paddingBottom: insets.bottom }}>
       {focused ? <StatusBar style="light" /> : null}
-      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <HomeBand
           access={phoneRoot ? access : "unavailable"}
           ready={root != null || (access === "granted" && phoneRoot != null)}
