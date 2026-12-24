@@ -1,6 +1,5 @@
-// Reading the phone's folders. On Android and iPhone the system folder picker grants a folder; in the web preview
-// there is no phone storage, so the same functions answer from an example.
-import AsyncStorage from "@react-native-async-storage/async-storage";
+// Reading and changing the phone's folders. Where there is no phone storage, such as Quick view, the same functions
+// answer from an example.
 import { requireOptionalNativeModule } from "expo";
 import { Directory, File, Paths } from "expo-file-system";
 import type * as IntentLauncherModule from "expo-intent-launcher";
@@ -13,14 +12,12 @@ import {
   exampleAttach,
   exampleCreateFolder,
   exampleDetach,
-  exampleFolders,
   exampleHas,
   exampleList,
-  examplePick,
+  exampleRename,
 } from "./example-files";
 import {
   isHiddenName,
-  isRemovableUri,
   mimeOf,
   nameFromUri,
   phonePlaces,
@@ -29,7 +26,6 @@ import {
   type Entry,
   type Pending,
   type Place,
-  type SavedFolder,
   type Volume,
 } from "./files";
 
@@ -40,50 +36,8 @@ const Sharing: typeof SharingModule | null =
 
 export const isExample = Platform.OS === "web";
 
-export type { Entry, SavedFolder } from "./files";
+export type { Entry } from "./files";
 export { exampleSnapshot } from "./example-files";
-
-const STORE_KEY = "arquivo-facil/pastas-liberadas";
-export async function loadSavedFolders(): Promise<SavedFolder[]> {
-  if (isExample) return exampleFolders;
-  try {
-    const raw = await AsyncStorage.getItem(STORE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SavedFolder => item != null && typeof item.uri === "string" && typeof item.name === "string",
-    );
-  } catch {
-    return [];
-  }
-}
-
-export async function storeSavedFolders(folders: SavedFolder[]): Promise<void> {
-  if (isExample) return;
-  try {
-    await AsyncStorage.setItem(STORE_KEY, JSON.stringify(folders));
-  } catch {
-    // The list still works until the app closes.
-  }
-}
-
-/** Opens the system folder picker. Null when the person leaves without choosing. */
-export async function pickFolder(startUri: string | null, saved: SavedFolder[]): Promise<SavedFolder | null> {
-  if (isExample) return examplePick(startUri, saved);
-  try {
-    const directory = await Directory.pickDirectoryAsync(startUri ?? undefined);
-    const uri = directory.uri;
-    let name = "";
-    try {
-      name = directory.name;
-    } catch {
-      name = "";
-    }
-    return { uri, name: name.trim() || nameFromUri(uri), removable: isRemovableUri(uri) };
-  } catch {
-    return null;
-  }
-}
 
 /** The address for browsing a whole volume directly; null when this phone or this install cannot. */
 export function rootUriOf(volume: Volume): string | null {
@@ -130,7 +84,7 @@ export function requestPhoneAccess(): boolean {
   return openAccessSettings();
 }
 
-/** Creates an empty folder inside a granted folder. Throws when the folder refuses changes. */
+/** Creates an empty folder inside a folder. Throws when the folder refuses changes. */
 export function createFolder(parentUri: string, name: string): void {
   if (isExample) {
     exampleCreateFolder(parentUri, name);
@@ -146,23 +100,31 @@ export function removeEntry(entry: Entry, parentUri: string): (() => void) | nul
   return null;
 }
 
-/** Copies or moves the chosen item into a folder, keeping its name. Check `pasteProblem` first: this never overwrites. */
-export async function pasteEntry(pending: Pending, destUri: string): Promise<void> {
+/** Gives a file or folder another name in the same place. Check `renameProblem` first: this never overwrites. */
+export function renameEntry(entry: { uri: string; isFolder: boolean }, parentUri: string, name: string): void {
   if (isExample) {
-    exampleAttach(pending, destUri);
-    if (pending.mode === "move") exampleDetach(pending.uri, pending.parentUri);
+    exampleRename(entry.uri, parentUri, name);
     return;
   }
-  const source = pending.isFolder ? new Directory(pending.uri) : new File(pending.uri);
-  const destination = new Directory(destUri);
-  if (pending.mode === "copy") {
-    await source.copy(destination);
-    return;
-  }
-  await source.move(destination);
+  (entry.isFolder ? new Directory(entry.uri) : new File(entry.uri)).rename(name);
 }
 
-/** Lists a granted folder. Throws when the folder cannot be read, such as after the pendrive is removed. */
+/** Copies or moves the chosen items into a folder, keeping their names. Check `pasteProblem` first: this never overwrites. */
+export async function pasteEntry(pending: Pending, destUri: string): Promise<void> {
+  for (const item of pending.items) {
+    if (isExample) {
+      exampleAttach(item, pending.parentUri, destUri);
+      if (pending.mode === "move") exampleDetach(item.uri, pending.parentUri);
+      continue;
+    }
+    const source = item.isFolder ? new Directory(item.uri) : new File(item.uri);
+    const destination = new Directory(destUri);
+    if (pending.mode === "copy") await source.copy(destination);
+    else await source.move(destination);
+  }
+}
+
+/** Lists a folder. Throws when the folder cannot be read, such as one the system protects. */
 export function listFolder(uri: string): Entry[] {
   if (isExample) return exampleList(uri);
   // On the phone's own memory the system's hidden items stay out of sight.

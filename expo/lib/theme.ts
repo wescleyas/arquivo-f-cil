@@ -46,10 +46,16 @@ export const palette = {
   },
 } as const;
 
-// The enamelled band the pendrive reports on: its ground, the ink on it, and the lamp that comes on when one is connected.
+// The enamelled band at the top of the home screen: its ground, the ink on it and the bar that shows the space taken.
 const bandColors = {
-  light: { ground: "#0f4c5c", ink: "#ffffff", inkSoft: "#cfdde1", ring: "#8fb0b8", lamp: "#f5a524", lampHalo: "#f5a52440", button: "#ffffff", buttonInk: "#0f4c5c" },
-  dark: { ground: "#123a45", ink: "#ffffff", inkSoft: "#c5d6da", ring: "#7fa1a9", lamp: "#f5a524", lampHalo: "#f5a52440", button: "#ecf2f3", buttonInk: "#0b2a33" },
+  light: { ground: "#0f4c5c", ink: "#ffffff", inkSoft: "#cfdde1", track: "#ffffff2e", button: "#ffffff", buttonInk: "#0f4c5c" },
+  dark: { ground: "#123a45", ink: "#ffffff", inkSoft: "#c5d6da", track: "#ffffff2e", button: "#ecf2f3", buttonInk: "#0b2a33" },
+} as const;
+
+// One hue per kind of item, all at the same lightness and strength so no kind shouts over another.
+const kindColors = {
+  light: { folder: "#008aa5", image: "#368e5b", video: "#8a67b1", audio: "#ac5c84", pdf: "#b45d53", archive: "#a26f17", doc: "#487cbd" },
+  dark: { folder: "#62c8df", image: "#82cb9b", video: "#c6a7eb", audio: "#e89dc0", pdf: "#f19f94", archive: "#ddae6c", doc: "#8cbaf7" },
 } as const;
 
 export type ColorScheme = keyof typeof palette;
@@ -66,6 +72,10 @@ export function useThemeColors(): ThemeColors {
 
 export function useBandColors() {
   return bandColors[useAppColorScheme()];
+}
+
+export function useKindColors() {
+  return kindColors[useAppColorScheme()];
 }
 
 /**

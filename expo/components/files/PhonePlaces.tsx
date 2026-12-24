@@ -1,68 +1,64 @@
 import { SymbolView } from "expo-symbols";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 
-import { placeSymbol } from "@/lib/file-symbols";
-import { formatBytes, type Place } from "@/lib/files";
+import { placeKind, placeSymbol } from "@/lib/file-symbols";
+import type { Place } from "@/lib/files";
 import { readable } from "@/lib/layout";
 import { symbolProps } from "@/lib/symbols";
-import { useThemeColors } from "@/lib/theme";
+import { useKindColors, useThemeColors } from "@/lib/theme";
+import { toggleViewMode, viewToggle, type ViewMode } from "@/lib/view-mode";
 
-import { IconTile, SectionTitle } from "./rows";
+import { ItemRow, ItemTile, RowDivider, SectionTitle } from "./rows";
 
-type Props = {
-  places: Place[];
-  space: { free: number; total: number } | null;
-  /** The phone can show every folder, but the person has not allowed it yet. */
-  needsAccess: boolean;
-  onOpen: (place: Place) => void;
-  onAllow: () => void;
-};
+type Props = { places: Place[]; mode: ViewMode; onOpen: (place: Place) => void };
 
-/** The phone's own memory: its shortcuts once allowed, otherwise the request to allow it. */
-export function PhonePlaces({ places, space, needsAccess, onOpen, onAllow }: Props) {
+/** The shortcuts to the folders every phone has, as a list or as a grid of two columns. */
+export function PhonePlaces({ places, mode, onOpen }: Props) {
   const colors = useThemeColors();
+  const kindColors = useKindColors();
+  if (places.length === 0) return null;
+  const toggle = viewToggle(mode);
+  const items = places.map((place) => ({
+    key: place.key,
+    symbol: placeSymbol(place.key),
+    tint: kindColors[placeKind(place.key)],
+    title: place.label,
+    label: `Abrir ${place.label}`,
+    onPress: () => onOpen(place),
+  }));
   return (
     <>
-      {places.length > 0 || needsAccess ? <SectionTitle>No celular</SectionTitle> : null}
-      {places.map((place, index) => (
-        <View key={place.key} style={readable} className="pl-margin pr-margin">
-          {index > 0 ? <View className="h-hairline bg-border" style={{ marginLeft: 52 }} /> : null}
+      <SectionTitle
+        trailing={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Abrir ${place.label}`}
-            onPress={() => onOpen(place)}
-            className="min-h-[64px] flex-row items-center gap-item active:opacity-60"
+            accessibilityLabel={toggle.label}
+            onPress={toggleViewMode}
+            className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
           >
-            <IconTile symbol={placeSymbol(place.key)} tint={colors.primary} />
-            <View className="flex-1">
-              <Text numberOfLines={1} className="text-[17px] font-semibold text-foreground">
-                {place.label}
-              </Text>
-              {place.key === "root" && space ? (
-                <Text numberOfLines={1} className="text-[15px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                  {formatBytes(space.free)} livres de {formatBytes(space.total)}
-                </Text>
-              ) : null}
-            </View>
-            <SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />
+            <SymbolView {...symbolProps(toggle.icon)} size={22} tintColor={colors.primary} />
           </Pressable>
+        }
+      >
+        Pastas
+      </SectionTitle>
+      {mode === "grid" ? (
+        <View style={readable} className="flex-row flex-wrap gap-item px-margin">
+          {items.map(({ key, ...item }) => (
+            <ItemTile key={key} {...item} subtitle="Pasta" />
+          ))}
         </View>
-      ))}
-      {places.length === 0 && needsAccess ? (
-        <View style={readable} className="gap-item px-margin">
-          <Text className="text-[15px] leading-[21px] text-muted-foreground">
-            Para mostrar todas as pastas da memória, o Android pede uma permissão. Na tela que abrir, ative a opção de
-            acesso a todos os arquivos e volte para cá.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onAllow}
-            className="min-h-[50px] items-center justify-center self-start rounded-full bg-primary/15 px-margin active:bg-primary/20"
-          >
-            <Text className="text-[17px] font-semibold text-primary">Ver as pastas do celular</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      ) : (
+        items.map(({ key, ...item }, index) => (
+          <View key={key}>
+            {index > 0 ? <RowDivider /> : null}
+            <ItemRow
+              {...item}
+              trailing={<SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />}
+            />
+          </View>
+        ))
+      )}
     </>
   );
 }

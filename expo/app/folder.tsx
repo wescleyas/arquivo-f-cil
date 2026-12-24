@@ -1,20 +1,23 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { Alert, FlatList, Platform, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, BackHandler, FlatList, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { EntryRow } from "@/components/files/EntryRow";
+import { EntryItem } from "@/components/files/EntryItem";
 import { FolderEmpty, FolderError, FolderLoading } from "@/components/files/FolderStates";
 import { PASTE_BAR_HEIGHT, PasteBar } from "@/components/files/PasteBar";
-import { RowDivider } from "@/components/files/rows";
+import { GridGap, RowDivider } from "@/components/files/rows";
+import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/SelectionBar";
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { isExample, openFile, pasteEntry, removeEntry, type OpenResult } from "@/lib/device-files";
-import { isAtOrUnder, pasteProblem, type Entry, type Pending } from "@/lib/files";
+import { isAtOrUnder, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
 import { impact, success, tick } from "@/lib/haptics";
+import { readable } from "@/lib/layout";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
-import { useThemeColors } from "@/lib/theme";
+import { space, useThemeColors } from "@/lib/theme";
 import { useFolderEntries } from "@/lib/use-folder-entries";
+import { toggleViewMode, useViewMode, viewToggle } from "@/lib/view-mode";
 
 /** What to say when a file did not open; nothing when it did. */
 const openMessages: Partial<Record<OpenResult, string>> = {
@@ -31,10 +34,27 @@ export default function FolderScreen() {
   const colors = useThemeColors();
   const router = useRouter();
   const toast = useToast();
+  const mode = useViewMode();
   const { state, entries, retry } = useFolderEntries(uri);
   const [busy, setBusy] = useState(false);
   const pending = usePending();
-  useToastClearance(pending ? PASTE_BAR_HEIGHT + 16 : 0);
+
+  // The addresses being selected; null while the folder is simply being browsed.
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const selecting = selection !== null;
+  const chosen = useMemo(() => entries.filter((entry) => selection?.includes(entry.uri)), [entries, selection]);
+  const dock = selecting ? SELECTION_BAR_HEIGHT : pending ? PASTE_BAR_HEIGHT : 0;
+  useToastClearance(dock ? dock + 16 : 0);
+
+  // On Android the back button leaves the selection before it leaves the folder.
+  useEffect(() => {
+    if (!selecting) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      setSelection(null);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selecting]);
 
   const press = useCallback(
     async (entry: Entry) => {
@@ -49,60 +69,90 @@ export default function FolderScreen() {
     [router, toast],
   );
 
-  
+  const select = useCallback((entry: Entry) => {
+    tick();
+    setSelection((current) => toggleSelected(current ?? [], entry.uri));
+  }, []);
 
   const choose = useCallback(
-    (entry: Entry, mode: Pending["mode"]) => {
+    (targets: Entry[], mode: Pending["mode"]) => {
+      if (targets.length === 0) return;
       tick();
       setPending({
         mode,
-        uri: entry.uri,
-        name: entry.name,
-        isFolder: entry.isFolder,
+        items: targets.map((entry) => ({ uri: entry.uri, name: entry.name, isFolder: entry.isFolder })),
         parentUri: uri,
       });
+      setSelection(null);
       toast.show({ message: "Abra a pasta de destino e toque em Colar aqui" });
     },
     [toast, uri],
   );
 
-  const remove = useCallback(
+  const rename = useCallback(
     (entry: Entry) => {
+      setSelection(null);
+      router.push({
+        pathname: "/rename",
+        params: { uri: entry.uri, parentUri: uri, name: entry.name, folder: entry.isFolder ? "1" : "" },
+      });
+    },
+    [router, uri],
+  );
+
+  const remove = useCallback(
+    (targets: Entry[]) => {
+      if (targets.length === 0) return;
       const run = () => {
-        try {
-          const undo = removeEntry(entry, uri);
-          if (pending && isAtOrUnder(pending.uri, entry.uri))
-            setPending(null);
-          impact();
-          foldersChanged();
-          toast.show({
-            message: `${entry.name} excluído`,
-            action: undo
+        const undos: (() => void)[] = [];
+        const done: Entry[] = [];
+        for (const entry of targets) {
+          try {
+            const undo = removeEntry(entry, uri);
+            if (undo) undos.unshift(undo);
+            done.push(entry);
+          } catch {
+            // Counted below as not deleted.
+          }
+        }
+        setSelection(null);
+        foldersChanged();
+        if (done.length === 0) {
+          toast.show({ message: "Não foi possível excluir. O local pode estar protegido contra alterações." });
+          return;
+        }
+        if (pending?.items.some((item) => done.some((entry) => isAtOrUnder(item.uri, entry.uri)))) setPending(null);
+        impact();
+        const all = done.length === targets.length;
+        toast.show({
+          message: all
+            ? `${itemsLabel(done)} ${done.length === 1 ? "excluído" : "excluídos"}`
+            : `${done.length} de ${targets.length} itens excluídos. Os outros estão protegidos contra alterações.`,
+          action:
+            undos.length > 0
               ? {
                   label: "Desfazer",
                   onPress: () => {
-                    undo();
+                    for (const undo of undos) undo();
                     foldersChanged();
                   },
                 }
               : undefined,
-          });
-        } catch {
-          toast.show({
-            message: "Não foi possível excluir. O local pode estar protegido contra alterações.",
-          });
-        }
+        });
       };
       // The phone has no trash, so a real deletion asks first; the example can be put back.
       if (isExample) {
         run();
         return;
       }
+      const one = targets.length === 1 ? targets[0] : undefined;
       Alert.alert(
-        `Excluir ${entry.name}?`,
-        entry.isFolder
-          ? "A pasta e tudo o que está nela serão apagados do aparelho. Não dá para desfazer."
-          : "O arquivo será apagado do aparelho. Não dá para desfazer.",
+        `Excluir ${itemsLabel(targets)}?`,
+        one
+          ? one.isFolder
+            ? "A pasta e tudo o que está nela serão apagados do aparelho. Não dá para desfazer."
+            : "O arquivo será apagado do aparelho. Não dá para desfazer."
+          : "Os itens selecionados, com tudo o que está nas pastas, serão apagados do aparelho. Não dá para desfazer.",
         [
           { text: "Cancelar", style: "cancel" },
           { text: "Excluir", style: "destructive", onPress: run },
@@ -123,6 +173,8 @@ export default function FolderScreen() {
       toast.show({ message: problem });
       return;
     }
+    const label = itemsLabel(pending.items);
+    const many = pending.items.length > 1;
     setBusy(true);
     try {
       await pasteEntry(pending, uri);
@@ -130,8 +182,8 @@ export default function FolderScreen() {
       toast.show({
         message:
           pending.mode === "copy"
-            ? `${pending.name} copiado para ${name}`
-            : `${pending.name} movido para ${name}`,
+            ? `${label} ${many ? "copiados" : "copiado"} para ${name}`
+            : `${label} ${many ? "movidos" : "movido"} para ${name}`,
       });
       setPending(null);
     } catch {
@@ -147,13 +199,17 @@ export default function FolderScreen() {
     }
   }, [busy, entries, name, pending, toast, uri]);
 
+  const toggle = viewToggle(mode);
+  const grid = mode === "grid";
+
   return (
     <View className="flex-1 bg-background">
       <Stack.Screen
         options={{
           headerShown: true,
-          title: name,
-          headerBackTitle: "Locais",
+          title: selecting ? selectionTitle(chosen.length) : name,
+          headerBackTitle: "Voltar",
+          headerBackVisible: !selecting,
           headerShadowVisible: false,
           headerTintColor: colors.primary,
           headerTitleStyle: { color: colors.foreground },
@@ -162,24 +218,40 @@ export default function FolderScreen() {
       />
       <HeaderActions
         tint={colors.primary}
-        actions={[
-          {
-            icon: "folder.badge.plus",
-            android: "create_new_folder",
-            label: "Nova pasta",
-            onPress: () => router.push({ pathname: "/new-folder", params: { uri } }),
-          },
-        ]}
+        actions={
+          selecting
+            ? [
+                {
+                  icon: "checklist",
+                  label: "Selecionar tudo",
+                  onPress: () => setSelection(entries.map((entry) => entry.uri)),
+                },
+                { icon: "xmark", label: "Cancelar seleção", onPress: () => setSelection(null) },
+              ]
+            : [
+                { icon: toggle.icon, label: toggle.label, onPress: toggleViewMode },
+                { icon: "checkmark.circle", label: "Selecionar", onPress: () => setSelection([]) },
+                {
+                  icon: "folder.badge.plus",
+                  android: "create_new_folder",
+                  label: "Nova pasta",
+                  onPress: () => router.push({ pathname: "/new-folder", params: { uri } }),
+                },
+              ]
+        }
       />
       <FlatList
+        key={mode}
         data={entries}
+        numColumns={grid ? 2 : 1}
+        columnWrapperStyle={grid ? [readable, { gap: space.item, paddingHorizontal: space.margin }] : undefined}
         keyExtractor={(entry) => entry.uri}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 32 + (pending ? PASTE_BAR_HEIGHT + 32 : 0),
-          paddingTop: 8,
+          paddingBottom: insets.bottom + 32 + (dock ? dock + 32 : 0),
+          paddingTop: grid ? space.item : space.stack,
         }}
-        ItemSeparatorComponent={RowDivider}
+        ItemSeparatorComponent={grid ? GridGap : RowDivider}
         ListEmptyComponent={
           state.status === "loading" ? (
             <FolderLoading />
@@ -190,10 +262,31 @@ export default function FolderScreen() {
           )
         }
         renderItem={({ item }) => (
-          <EntryRow entry={item} onPress={(entry) => void press(entry)} onChoose={choose} onDelete={remove} />
+          <EntryItem
+            entry={item}
+            mode={mode}
+            selecting={selecting}
+            selected={selection?.includes(item.uri) ?? false}
+            onPress={(entry) => void press(entry)}
+            onSelect={select}
+            onRename={rename}
+            onChoose={(entry, action) => choose([entry], action)}
+            onDelete={(entry) => remove([entry])}
+          />
         )}
       />
-      {pending ? (
+      {selecting ? (
+        <SelectionBar
+          count={chosen.length}
+          onCopy={() => choose(chosen, "copy")}
+          onMove={() => choose(chosen, "move")}
+          onRename={() => {
+            const only = chosen[0];
+            if (only) rename(only);
+          }}
+          onDelete={() => remove(chosen)}
+        />
+      ) : pending ? (
         <PasteBar pending={pending} busy={busy} onCancel={() => setPending(null)} onPaste={() => void paste()} />
       ) : null}
     </View>

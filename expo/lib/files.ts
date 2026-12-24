@@ -1,15 +1,11 @@
-// Rules of the file browser that need no phone: what counts as a connected pendrive, how entries sort and read.
+// Rules of the file browser that need no phone: how entries sort and read, and what creating, renaming and pasting allow.
 
 export type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "archive" | "doc";
 
 export type Volume = {
   id: string;
   name: string;
-  removable: boolean;
   primary: boolean;
-  mounted: boolean;
-  readOnly: boolean;
-  initialUri: string | null;
   /** Where the volume sits on the phone, for browsing it directly; missing on older Android and older installs. */
   path?: string | null;
 };
@@ -17,7 +13,7 @@ export type Volume = {
 /** Whether the app may see every folder of the phone: allowed, still to be allowed, or not offered by this phone. */
 export type Access = "granted" | "needed" | "unavailable";
 
-export type Snapshot = { volumes: Volume[]; usbStorageDevices: number; access?: Access };
+export type Snapshot = { volumes: Volume[]; access?: Access };
 
 /** A file or folder as the browser lists it. */
 export type Entry = {
@@ -27,9 +23,6 @@ export type Entry = {
   /** Read when the row is drawn, so a folder with thousands of files opens at once. */
   details?: () => { size: number; modified: number | null };
 };
-
-/** A folder the person allowed through the system folder picker, kept on the home screen. */
-export type SavedFolder = { uri: string; name: string; removable: boolean };
 
 export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
 
@@ -59,55 +52,10 @@ export function phonePlaces(rootUri: string, folderNames: string[]): Place[] {
 /** Files and folders whose name starts with a dot are the system's own, kept out of sight. */
 export const isHiddenName = (name: string) => name.startsWith(".");
 
-export type Pendrive =
-  | { state: "connected"; volume: Volume }
-  | { state: "preparing" }
-  | { state: "none" };
-
-/** A removable volume that is mounted is ready; a USB storage device without one is still being prepared. */
-export function pendriveState(snapshot: Snapshot): Pendrive {
-  const volume = snapshot.volumes.find((item) => item.removable && !item.primary && item.mounted);
-  if (volume) return { state: "connected", volume };
-  if (snapshot.usbStorageDevices > 0) return { state: "preparing" };
-  return { state: "none" };
-}
-
-/** What the pendrive band says: a short status, the big title and an optional line of help. */
-export function pendriveCopy(pendrive: Pendrive, detects: boolean): { status: string; title: string; line: string | null } {
-  if (!detects) {
-    return {
-      status: "Pendrive",
-      title: "Escolha o pendrive",
-      line: "Neste aparelho o pendrive não aparece sozinho. Toque em Liberar uma pasta e escolha o pendrive.",
-    };
-  }
-  if (pendrive.state === "connected") {
-    return {
-      status: "Conectado",
-      title: pendrive.volume.name.trim() || "Pendrive",
-      line: pendrive.volume.readOnly ? "Somente leitura." : null,
-    };
-  }
-  if (pendrive.state === "preparing") return { status: "Preparando", title: "Lendo o pendrive", line: "Aguarde alguns segundos." };
-  return { status: "Sem pendrive", title: "Nenhum pendrive", line: "Conecte um pendrive ao celular. Ele aparece aqui sozinho." };
-}
-
-/** Where the system folder picker should open for a volume; null lets the system decide. */
-export function pickerStartUri(volume: Volume): string | null {
-  if (volume.initialUri) return volume.initialUri;
-  if (volume.primary) return null;
-  return `content://com.android.externalstorage.documents/document/${volume.id}%3A`;
-}
-
-/** The volume a granted Android folder lives on: "primary" for the phone, the volume id for a pendrive or card. */
-export function volumeIdOf(uri: string): string | null {
-  const match = /com\.android\.externalstorage\.documents\/tree\/([^/%:]+)(?:%3A|:)/i.exec(uri);
-  return match?.[1] ?? null;
-}
-
-export function isRemovableUri(uri: string): boolean {
-  const id = volumeIdOf(uri);
-  return id != null && id.toLowerCase() !== "primary";
+/** How much of the phone's memory is taken, from 0 to 1, for the bar on the home screen. */
+export function usedShare(space: { free: number; total: number }): number {
+  if (space.total <= 0) return 0;
+  return Math.min(1, Math.max(0, (space.total - space.free) / space.total));
 }
 
 const extensions: Record<string, Kind> = {
@@ -182,35 +130,59 @@ export function nameFromUri(uri: string): string {
   return part.trim() || "Pasta";
 }
 
-/** Something chosen to be copied or moved, waiting for the person to open the destination folder. */
-export type Pending = { mode: "copy" | "move"; uri: string; name: string; isFolder: boolean; parentUri: string };
+export type PendingItem = { uri: string; name: string; isFolder: boolean };
+
+/** What was chosen to be copied or moved, waiting for the person to open the destination folder. */
+export type Pending = { mode: "copy" | "move"; items: PendingItem[]; parentUri: string };
 
 /** Whether an address is the folder itself or something inside it. */
 export const isAtOrUnder = (uri: string, folderUri: string) => uri === folderUri || uri.startsWith(`${folderUri}/`);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Why a new folder cannot take this name, in the person's words; null when it can. */
-export function folderNameProblem(name: string, existing: string[]): string | null {
+function nameProblem(name: string, existing: string[], empty: string): string | null {
   const text = name.trim();
-  if (!text) return "Escreva um nome para a pasta";
+  if (!text) return empty;
   if (/[\\/:*?"<>|]/.test(text)) return 'O nome não pode ter / \\ : * ? " < > |';
   if (text === "." || text === "..") return "Escolha outro nome";
   if (existing.some((item) => sameName(item, text))) return "Já existe um item com este nome aqui";
   return null;
 }
 
-/** Why the chosen item cannot be pasted into this folder; null when it can. Nothing is ever overwritten. */
+/** Why a new folder cannot take this name, in the person's words; null when it can. */
+export const folderNameProblem = (name: string, existing: string[]) => nameProblem(name, existing, "Escreva um nome para a pasta");
+
+/** Why an item cannot be renamed to this; null when it can. Its own current name never counts as taken. */
+export function renameProblem(name: string, current: string, existing: string[]): string | null {
+  return nameProblem(name, existing.filter((item) => item !== current), "Escreva um nome");
+}
+
+/** Why the chosen items cannot be pasted into this folder; null when they can. Nothing is ever overwritten. */
 export function pasteProblem(pending: Pending, destination: string, destNames: string[]): string | null {
   const destUri = trimSlash(destination);
-  const source = trimSlash(pending.uri);
-  if (pending.isFolder) {
-    const inside = [source, `${source}/`, `${source}%2F`];
-    if (destUri === inside[0] || destUri.startsWith(inside[1]) || destUri.startsWith(inside[2])) {
+  for (const item of pending.items) {
+    const source = trimSlash(item.uri);
+    if (item.isFolder && (destUri === source || destUri.startsWith(`${source}/`) || destUri.startsWith(`${source}%2F`))) {
       return "Uma pasta não pode ir para dentro dela mesma";
     }
   }
-  if (pending.mode === "move" && destUri === trimSlash(pending.parentUri)) return "Este item já está nesta pasta";
-  if (destNames.some((item) => sameName(item, pending.name))) return "Já existe um item com este nome nesta pasta";
+  if (pending.mode === "move" && destUri === trimSlash(pending.parentUri)) {
+    return pending.items.length > 1 ? "Estes itens já estão nesta pasta" : "Este item já está nesta pasta";
+  }
+  const taken = pending.items.find((item) => destNames.some((name) => sameName(name, item.name)));
+  if (taken) return pending.items.length > 1 ? `Já existe um item chamado ${taken.name} nesta pasta` : "Já existe um item com este nome nesta pasta";
   return null;
 }
+
+/** How a group of chosen items is named in a sentence: its own name when it is one, the count otherwise. */
+export const itemsLabel = (items: { name: string }[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${items.length} itens`);
+
+/** The title of a folder while items are being selected. */
+export function selectionTitle(count: number): string {
+  if (count === 0) return "Selecionar itens";
+  return count === 1 ? "1 selecionado" : `${count} selecionados`;
+}
+
+/** The selection after a tap on an item: in if it was out, out if it was in. */
+export const toggleSelected = (selected: string[], uri: string) =>
+  selected.includes(uri) ? selected.filter((item) => item !== uri) : [...selected, uri];

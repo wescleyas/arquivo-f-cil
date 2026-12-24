@@ -7,4 +7,5 @@
 - [x] Criar pastas, copiar, mover e excluir no aplicativo de celular.
 - [x] Navegar por toda a memória do celular Android, com atalhos para as pastas padrão.
 - [ ] Conferir a permissão de acesso a todas as pastas em um celular Android real (depende de instalar o aplicativo de novo).
-- [ ] Conferir a detecção do pendrive e as alterações de arquivos em um celular Android real (depende de instalar o aplicativo em um aparelho).
+- [x] Tirar o pendrive e "Liberar uma pasta"; renomear, seleção múltipla, cores por tipo e grade de 2 colunas no aplicativo de celular.
+- [ ] Conferir renomear, copiar, mover e excluir em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).

@@ -102,6 +102,16 @@ export default function RootLayout() {
                         title: "Nova pasta",
                       }}
                     />
+                    <Stack.Screen
+                      name="rename"
+                      options={{
+                        presentation: "formSheet",
+                        sheetAllowedDetents: "fitToContents",
+                        sheetGrabberVisible: true,
+                        headerShown: true,
+                        title: "Renomear",
+                      }}
+                    />
                   </Stack>
                 </ExpandHost>
                 <ToastHost />

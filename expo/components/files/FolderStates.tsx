@@ -29,8 +29,8 @@ export function FolderError({ onRetry }: { onRetry: () => void }) {
         Não foi possível ler esta pasta
       </Text>
       <Text className="text-[15px] leading-[21px] text-muted-foreground">
-        O Android protege algumas pastas do sistema. Se não for o caso, o pendrive pode ter
-        sido removido ou o acesso precisa ser permitido de novo em Locais.
+        O Android protege algumas pastas do sistema. Se não for o caso, a pasta pode ter sido
+        apagada ou o acesso precisa ser permitido de novo na tela inicial.
       </Text>
       <Pressable
         accessibilityRole="button"

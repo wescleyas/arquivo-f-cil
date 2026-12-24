@@ -1,6 +1,6 @@
 /**
- * The phone's storage volumes, Android only: internal storage, SD card and USB drive, with a change event when
- * one is plugged in or removed. Missing on iOS, in Quick view and in an installed app built before this module.
+ * The phone's own memory, Android only: where it sits, whether the app may see every folder, the screen that
+ * allows it and addresses other apps may open. Missing on iOS, in Quick view and in an app built before this module.
  */
 import { requireOptionalNativeModule } from "expo";
 
@@ -11,7 +11,6 @@ type NativeVolumes = {
   // Missing in an installed app built before the phone's memory could be browsed.
   openAllFilesSettings?(): boolean;
   contentUri?(path: string): string | null;
-  addListener(event: "onChange", listener: (snapshot: Snapshot) => void): { remove(): void };
 };
 
 const native = requireOptionalNativeModule<NativeVolumes>("LovableStorageVolumes");
@@ -41,13 +40,5 @@ export function contentUriFor(path: string): string | null {
     return native?.contentUri?.(path) ?? null;
   } catch {
     return null;
-  }
-}
-
-export function watchVolumes(listener: (snapshot: Snapshot) => void): { remove(): void } {
-  try {
-    return native?.addListener("onChange", listener) ?? { remove() {} };
-  } catch {
-    return { remove() {} };
   }
 }

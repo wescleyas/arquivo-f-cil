@@ -1,35 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { isAtOrUnder, pendriveCopy, folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, phonePlaces, pickerStartUri, sortEntries, type Volume } from "./files";
-
-const phone: Volume = { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null };
-const stick: Volume = { id: "3A1F-08C2", name: "SanDisk", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null };
-
-describe("pendrive", () => {
-  test("nenhum pendrive quando só existe o armazenamento do celular", () => {
-    expect(pendriveState({ volumes: [phone], usbStorageDevices: 0 }).state).toBe("none");
-  });
-  test("conectado quando um volume removível está montado", () => {
-    const result = pendriveState({ volumes: [phone, stick], usbStorageDevices: 1 });
-    expect(result).toEqual({ state: "connected", volume: stick });
-  });
-  test("preparando quando o pendrive foi plugado e ainda não está pronto", () => {
-    expect(pendriveState({ volumes: [phone, { ...stick, mounted: false }], usbStorageDevices: 1 }).state).toBe("preparing");
-  });
-  test("removido volta para nenhum", () => {
-    expect(pendriveState({ volumes: [phone, { ...stick, mounted: false }], usbStorageDevices: 0 }).state).toBe("none");
-  });
-  test("o seletor de pastas abre no pendrive", () => {
-    expect(pickerStartUri(stick)).toBe("content://com.android.externalstorage.documents/document/3A1F-08C2%3A");
-    expect(pickerStartUri(phone)).toBeNull();
-  });
-});
+import {
+  folderNameProblem,
+  formatBytes,
+  isAtOrUnder,
+  itemsLabel,
+  kindOf,
+  nameFromUri,
+  pasteProblem,
+  phonePlaces,
+  renameProblem,
+  selectionTitle,
+  sortEntries,
+  toggleSelected,
+  usedShare,
+  type Pending,
+} from "./files";
 
 describe("pastas", () => {
-  test("reconhece pasta do pendrive e pasta do celular", () => {
-    expect(isRemovableUri("content://com.android.externalstorage.documents/tree/3A1F-08C2%3AFotos")).toBe(true);
-    expect(isRemovableUri("content://com.android.externalstorage.documents/tree/primary%3ADownload")).toBe(false);
-  });
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
     const sorted = sortEntries([
       { name: "Foto 10.jpg", isFolder: false },
@@ -43,13 +31,18 @@ describe("pastas", () => {
     expect(kindOf("Fotos", true)).toBe("folder");
     expect(formatBytes(1536)).toBe("1,5 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5 MB");
-    expect(nameFromUri("content://com.android.externalstorage.documents/tree/primary%3ADownload")).toBe("Download");
+    expect(nameFromUri("file:///storage/emulated/0/Download/")).toBe("Download");
+  });
+  test("um endereço está em uma pasta quando é ela mesma ou algo dentro dela", () => {
+    expect(isAtOrUnder("x://a/Praia", "x://a/Praia")).toBe(true);
+    expect(isAtOrUnder("x://a/Praia/Sol.jpg", "x://a/Praia")).toBe(true);
+    expect(isAtOrUnder("x://a/Praia 2", "x://a/Praia")).toBe(false);
   });
 });
 
 describe("criar, copiar e mover", () => {
-  const photo: Pending = { mode: "copy", uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false, parentUri: "x://a" };
-  const folder: Pending = { mode: "move", uri: "x://a/Praia", name: "Praia", isFolder: true, parentUri: "x://a" };
+  const photo: Pending = { mode: "copy", items: [{ uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false }], parentUri: "x://a" };
+  const folder: Pending = { mode: "move", items: [{ uri: "x://a/Praia", name: "Praia", isFolder: true }], parentUri: "x://a" };
 
   test("pasta nova precisa de um nome que ainda não existe", () => {
     expect(folderNameProblem("   ", [])).not.toBeNull();
@@ -81,26 +74,64 @@ describe("memória do celular", () => {
     expect(places[1]?.uri).toBe("file:///storage/emulated/0/download");
   });
   test("uma pasta não vai para dentro dela mesma, com ou sem barra no fim do endereço", () => {
-    const pending: Pending = { mode: "move", uri: "file:///storage/emulated/0/Fotos/", name: "Fotos", isFolder: true, parentUri: "file:///storage/emulated/0" };
+    const pending: Pending = {
+      mode: "move",
+      items: [{ uri: "file:///storage/emulated/0/Fotos/", name: "Fotos", isFolder: true }],
+      parentUri: "file:///storage/emulated/0",
+    };
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos/Praia/", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos2", [])).toBeNull();
     expect(pasteProblem(pending, "file:///storage/emulated/0/", [])).toBe("Este item já está nesta pasta");
   });
+  test("a barra de espaço mostra a parte ocupada da memória", () => {
+    expect(usedShare({ free: 32, total: 128 })).toBe(0.75);
+    expect(usedShare({ free: 0, total: 0 })).toBe(0);
+    expect(usedShare({ free: 200, total: 128 })).toBe(0);
+  });
 });
 
-describe("faixa do pendrive", () => {
-  test("mostra o nome do pendrive conectado e avisa quando é somente leitura", () => {
-    expect(pendriveCopy({ state: "connected", volume: { ...stick, name: " SanDisk " } }, true)).toEqual({ status: "Conectado", title: "SanDisk", line: null });
-    expect(pendriveCopy({ state: "connected", volume: { ...stick, readOnly: true } }, true).line).toBe("Somente leitura.");
+describe("renomear", () => {
+  test("o novo nome não pode ser vazio, ter barra nem repetir outro item da pasta", () => {
+    expect(renameProblem("  ", "Foto.jpg", ["Foto.jpg"])).not.toBeNull();
+    expect(renameProblem("Fotos/2026", "Foto.jpg", ["Foto.jpg"])).not.toBeNull();
+    expect(renameProblem("roteiro.PDF", "Foto.jpg", ["Foto.jpg", "Roteiro.pdf"])).not.toBeNull();
+    expect(renameProblem("Praia.jpg", "Foto.jpg", ["Foto.jpg", "Roteiro.pdf"])).toBeNull();
   });
-  test("sem detecção automática, pede para escolher o pendrive", () => {
-    expect(pendriveCopy({ state: "none" }, false).title).toBe("Escolha o pendrive");
-    expect(pendriveCopy({ state: "none" }, true).title).toBe("Nenhum pendrive");
-    expect(pendriveCopy({ state: "preparing" }, true).title).toBe("Lendo o pendrive");
+  test("o próprio nome do item não conta como repetido", () => {
+    expect(renameProblem("foto.jpg", "Foto.jpg", ["Foto.jpg"])).toBeNull();
+    expect(renameProblem("Foto.jpg", "Foto.jpg", ["Foto.jpg"])).toBeNull();
   });
-  test("um endereço está em uma pasta quando é ela mesma ou algo dentro dela", () => {
-    expect(isAtOrUnder("x://a/Praia", "x://a/Praia")).toBe(true);
-    expect(isAtOrUnder("x://a/Praia/Sol.jpg", "x://a/Praia")).toBe(true);
-    expect(isAtOrUnder("x://a/Praia 2", "x://a/Praia")).toBe(false);
+});
+
+describe("seleção múltipla", () => {
+  const several: Pending = {
+    mode: "copy",
+    items: [
+      { uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false },
+      { uri: "x://a/Praia", name: "Praia", isFolder: true },
+    ],
+    parentUri: "x://a",
+  };
+
+  test("tocar em um item o põe na seleção e tocar de novo o tira", () => {
+    expect(toggleSelected([], "a")).toEqual(["a"]);
+    expect(toggleSelected(["a", "b"], "a")).toEqual(["b"]);
+  });
+  test("o título conta os itens selecionados", () => {
+    expect(selectionTitle(0)).toBe("Selecionar itens");
+    expect(selectionTitle(1)).toBe("1 selecionado");
+    expect(selectionTitle(3)).toBe("3 selecionados");
+  });
+  test("vários itens são chamados pela quantidade e um só pelo nome", () => {
+    expect(itemsLabel(several.items)).toBe("2 itens");
+    expect(itemsLabel([several.items[0]!])).toBe("Foto.jpg");
+  });
+  test("colar vários itens é recusado se qualquer um já existir no destino, dizendo qual", () => {
+    expect(pasteProblem(several, "x://b", ["praia"])).toBe("Já existe um item chamado Praia nesta pasta");
+    expect(pasteProblem(several, "x://b", ["Outra"])).toBeNull();
+  });
+  test("vários itens não vão para dentro de uma pasta que está entre eles", () => {
+    expect(pasteProblem(several, "x://a/Praia/Sul", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
+    expect(pasteProblem({ ...several, mode: "move" }, "x://a", [])).toBe("Estes itens já estão nesta pasta");
   });
 });

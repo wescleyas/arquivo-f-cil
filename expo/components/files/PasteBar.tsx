@@ -1,7 +1,7 @@
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { GlassButton } from "@/components/ui/GlassButton";
-import type { Pending } from "@/lib/files";
+import { itemsLabel, type Pending } from "@/lib/files";
 import { readable } from "@/lib/layout";
 import { useThemeColors } from "@/lib/theme";
 
@@ -19,7 +19,7 @@ export function PasteBar({ pending, busy, onCancel, onPaste }: Props) {
     <BottomDock fadeEnd={0.3}>
       <View style={readable} className="gap-stack px-margin">
         <Text numberOfLines={1} className="text-[15px] text-muted-foreground">
-          {pending.mode === "copy" ? "Copiando" : "Movendo"} {pending.name}
+          {pending.mode === "copy" ? "Copiando" : "Movendo"} {itemsLabel(pending.items)}
         </Text>
         <View className="flex-row items-center gap-item">
           <Pressable

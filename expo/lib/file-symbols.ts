@@ -26,5 +26,17 @@ const placeSymbols: Record<string, Symbol> = {
   documents: symbolProps("doc.text"),
 };
 
+// The hue each shortcut borrows, so the home screen and the folders speak the same colors.
+const placeKinds: Record<string, Kind> = {
+  download: "archive",
+  camera: "image",
+  pictures: "image",
+  movies: "video",
+  music: "audio",
+  documents: "doc",
+};
+
+export const placeKind = (key: string): Kind => placeKinds[key] ?? "folder";
+
 /** The icon of a shortcut of the phone's memory, by its key. */
 export const placeSymbol = (key: string): Symbol => placeSymbols[key] ?? folderSymbol;
