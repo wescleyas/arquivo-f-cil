@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Arquivo Fácil",
+    "slug": "p90db6075d1a44f5c9a73c050f0e3a939",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "scheme": "p90db6075d1a44f5c9a73c050f0e3a939",
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "supportsTablet": false,
+      "requireFullScreen": true,
+      "bundleIdentifier": "app.arquivofacil.fmwqfg"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "./plugins/lovable-android-min-sdk",
+      "expo-router",
+      "expo-asset",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-image",
+      "expo-font"
+    ],
+    "android": {
+      "package": "app.arquivofacil.fmwqfg"
+    }
+  }
+}
