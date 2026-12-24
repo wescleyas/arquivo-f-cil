@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, pickerStartUri, sortEntries, type Volume } from "./files";
+import { folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, pickerStartUri, sortEntries, type Volume } from "./files";
 
 const phone: Volume = { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null };
 const stick: Volume = { id: "3A1F-08C2", name: "SanDisk", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null };
@@ -44,5 +44,31 @@ describe("pastas", () => {
     expect(formatBytes(1536)).toBe("1,5 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5 MB");
     expect(nameFromUri("content://com.android.externalstorage.documents/tree/primary%3ADownload")).toBe("Download");
+  });
+});
+
+describe("criar, copiar e mover", () => {
+  const photo: Pending = { mode: "copy", uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false, parentUri: "x://a" };
+  const folder: Pending = { mode: "move", uri: "x://a/Praia", name: "Praia", isFolder: true, parentUri: "x://a" };
+
+  test("pasta nova precisa de um nome que ainda não existe", () => {
+    expect(folderNameProblem("   ", [])).not.toBeNull();
+    expect(folderNameProblem("Notas/2026", [])).not.toBeNull();
+    expect(folderNameProblem("praia", ["Praia"])).not.toBeNull();
+    expect(folderNameProblem(" Viagem ", ["Praia"])).toBeNull();
+  });
+  test("copiar ou mover nunca substitui um item com o mesmo nome", () => {
+    expect(pasteProblem(photo, "x://b", ["foto.JPG"])).not.toBeNull();
+    expect(pasteProblem(photo, "x://b", ["Outra.jpg"])).toBeNull();
+  });
+  test("mover para a pasta onde o item já está é recusado", () => {
+    expect(pasteProblem({ ...photo, mode: "move" }, "x://a", [])).not.toBeNull();
+    expect(pasteProblem({ ...photo, mode: "move" }, "x://b", [])).toBeNull();
+  });
+  test("uma pasta não vai para dentro dela mesma", () => {
+    expect(pasteProblem(folder, "x://a/Praia", [])).not.toBeNull();
+    expect(pasteProblem(folder, "x://a/Praia/Sul", [])).not.toBeNull();
+    expect(pasteProblem(folder, "x://a/Praia%2FSul", [])).not.toBeNull();
+    expect(pasteProblem(folder, "x://a/Praia grande", [])).toBeNull();
   });
 });

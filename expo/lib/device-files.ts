@@ -7,7 +7,7 @@ import type * as IntentLauncherModule from "expo-intent-launcher";
 import type * as SharingModule from "expo-sharing";
 import { Platform } from "react-native";
 
-import { isRemovableUri, mimeOf, nameFromUri, sortEntries, type Snapshot } from "./files";
+import { isRemovableUri, mimeOf, nameFromUri, sortEntries, type Pending, type Snapshot } from "./files";
 
 const IntentLauncher: typeof IntentLauncherModule | null =
   Platform.OS === "android" && requireOptionalNativeModule("ExpoIntentLauncher") ? require("expo-intent-launcher") : null;
@@ -112,17 +112,89 @@ export async function pickFolder(startUri: string | null, saved: SavedFolder[]):
   }
 }
 
+type ExampleNode = { name: string; isFolder: boolean; size: number; daysAgo: number };
+
+// The example folders as one changeable tree, so creating, copying, moving and deleting can be tried without a phone.
+const exampleTree = new Map<string, ExampleNode[]>();
+for (const [uri, files] of Object.entries(exampleFiles)) {
+  exampleTree.set(uri, files.map(([name, size, daysAgo]) => ({ name, isFolder: false, size, daysAgo })));
+}
+for (const [uri, names] of Object.entries(exampleSubfolders)) {
+  exampleTree.set(uri, [...names.map((name) => ({ name, isFolder: true, size: 0, daysAgo: 0 })), ...(exampleTree.get(uri) ?? [])]);
+}
+
+const under = (uri: string) => (key: string) => key === uri || key.startsWith(`${uri}/`);
+
+function exampleDetach(uri: string, parentUri: string): () => void {
+  const siblings = exampleTree.get(parentUri) ?? [];
+  const name = uri.slice(parentUri.length + 1);
+  const node = siblings.find((item) => item.name === name);
+  const kept = [...exampleTree.entries()].filter(([key]) => under(uri)(key));
+  exampleTree.set(parentUri, siblings.filter((item) => item !== node));
+  for (const [key] of kept) exampleTree.delete(key);
+  return () => {
+    if (node) exampleTree.set(parentUri, [...(exampleTree.get(parentUri) ?? []), node]);
+    for (const [key, value] of kept) exampleTree.set(key, value);
+  };
+}
+
+function exampleAttach(pending: Pending, destUri: string) {
+  const node = (exampleTree.get(pending.parentUri) ?? []).find((item) => item.name === pending.name);
+  if (!node) throw new Error("missing");
+  const copies = [...exampleTree.entries()]
+    .filter(([key]) => under(pending.uri)(key))
+    .map(([key, value]): [string, ExampleNode[]] => [`${destUri}/${pending.name}${key.slice(pending.uri.length)}`, value.map((item) => ({ ...item }))]);
+  for (const [key, value] of copies) exampleTree.set(key, value);
+  exampleTree.set(destUri, [...(exampleTree.get(destUri) ?? []), { ...node }]);
+}
+
+/** Creates an empty folder inside a granted folder. Throws when the folder refuses changes. */
+export function createFolder(parentUri: string, name: string): void {
+  if (isExample) {
+    exampleTree.set(parentUri, [...(exampleTree.get(parentUri) ?? []), { name, isFolder: true, size: 0, daysAgo: 0 }]);
+    exampleTree.set(`${parentUri}/${name}`, []);
+    return;
+  }
+  new Directory(parentUri).createDirectory(name);
+}
+
+/** Deletes a file, or a folder with everything in it. Only the example can put it back: the phone has no trash. */
+export function removeEntry(entry: Entry, parentUri: string): (() => void) | null {
+  if (isExample) return exampleDetach(entry.uri, parentUri);
+  (entry.isFolder ? new Directory(entry.uri) : new File(entry.uri)).delete();
+  return null;
+}
+
+/** Copies or moves the chosen item into a folder, keeping its name. Check `pasteProblem` first: this never overwrites. */
+export async function pasteEntry(pending: Pending, destUri: string): Promise<void> {
+  if (isExample) {
+    exampleAttach(pending, destUri);
+    if (pending.mode === "move") exampleDetach(pending.uri, pending.parentUri);
+    return;
+  }
+  const source = pending.isFolder ? new Directory(pending.uri) : new File(pending.uri);
+  const destination = new Directory(destUri);
+  if (pending.mode === "copy") {
+    await source.copy(destination);
+    return;
+  }
+  await source.move(destination);
+}
+
 /** Lists a granted folder. Throws when the folder cannot be read, such as after the pendrive is removed. */
 export function listFolder(uri: string): Entry[] {
   if (isExample) {
-    const folders = (exampleSubfolders[uri] ?? []).map((name) => ({ uri: `${uri}/${name}`, name, isFolder: true }));
-    const files = (exampleFiles[uri] ?? []).map(([name, size, daysAgo]) => ({
-      uri: `${uri}/${name}`,
-      name,
-      isFolder: false,
-      details: () => ({ size, modified: Date.now() - daysAgo * day }),
-    }));
-    return sortEntries([...folders, ...files]);
+    return sortEntries(
+      (exampleTree.get(uri) ?? []).map((node): Entry => {
+        if (node.isFolder) return { uri: `${uri}/${node.name}`, name: node.name, isFolder: true };
+        return {
+          uri: `${uri}/${node.name}`,
+          name: node.name,
+          isFolder: false,
+          details: () => ({ size: node.size, modified: Date.now() - node.daysAgo * day }),
+        };
+      }),
+    );
   }
   const items = new Directory(uri).list();
   return sortEntries(

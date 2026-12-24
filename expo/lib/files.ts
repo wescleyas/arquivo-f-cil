@@ -114,3 +114,31 @@ export function nameFromUri(uri: string): string {
   const part = text.replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
   return part.trim() || "Pasta";
 }
+
+/** Something chosen to be copied or moved, waiting for the person to open the destination folder. */
+export type Pending = { mode: "copy" | "move"; uri: string; name: string; isFolder: boolean; parentUri: string };
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Why a new folder cannot take this name, in the person's words; null when it can. */
+export function folderNameProblem(name: string, existing: string[]): string | null {
+  const text = name.trim();
+  if (!text) return "Escreva um nome para a pasta";
+  if (/[\\/:*?"<>|]/.test(text)) return 'O nome não pode ter / \\ : * ? " < > |';
+  if (text === "." || text === "..") return "Escolha outro nome";
+  if (existing.some((item) => sameName(item, text))) return "Já existe um item com este nome aqui";
+  return null;
+}
+
+/** Why the chosen item cannot be pasted into this folder; null when it can. Nothing is ever overwritten. */
+export function pasteProblem(pending: Pending, destUri: string, destNames: string[]): string | null {
+  if (pending.isFolder) {
+    const inside = [pending.uri, `${pending.uri}/`, `${pending.uri}%2F`];
+    if (destUri === inside[0] || destUri.startsWith(inside[1]) || destUri.startsWith(inside[2])) {
+      return "Uma pasta não pode ir para dentro dela mesma";
+    }
+  }
+  if (pending.mode === "move" && destUri === pending.parentUri) return "Este item já está nesta pasta";
+  if (destNames.some((item) => sameName(item, pending.name))) return "Já existe um item com este nome nesta pasta";
+  return null;
+}

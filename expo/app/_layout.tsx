@@ -91,7 +91,18 @@ export default function RootLayout() {
                       headerShown: false,
                       ...platformStackOptions,
                     }}
-                  />
+                  >
+                    <Stack.Screen
+                      name="new-folder"
+                      options={{
+                        presentation: "formSheet",
+                        sheetAllowedDetents: "fitToContents",
+                        sheetGrabberVisible: true,
+                        headerShown: true,
+                        title: "Nova pasta",
+                      }}
+                    />
+                  </Stack>
                 </ExpandHost>
                 <ToastHost />
               </ThemeProvider>
