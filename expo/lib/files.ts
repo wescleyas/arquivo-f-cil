@@ -19,6 +19,18 @@ export type Access = "granted" | "needed" | "unavailable";
 
 export type Snapshot = { volumes: Volume[]; usbStorageDevices: number; access?: Access };
 
+/** A file or folder as the browser lists it. */
+export type Entry = {
+  uri: string;
+  name: string;
+  isFolder: boolean;
+  /** Read when the row is drawn, so a folder with thousands of files opens at once. */
+  details?: () => { size: number; modified: number | null };
+};
+
+/** A folder the person allowed through the system folder picker, kept on the home screen. */
+export type SavedFolder = { uri: string; name: string; removable: boolean };
+
 export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
 
 export type Place = { key: string; label: string; uri: string };
@@ -60,6 +72,26 @@ export function pendriveState(snapshot: Snapshot): Pendrive {
   return { state: "none" };
 }
 
+/** What the pendrive band says: a short status, the big title and an optional line of help. */
+export function pendriveCopy(pendrive: Pendrive, detects: boolean): { status: string; title: string; line: string | null } {
+  if (!detects) {
+    return {
+      status: "Pendrive",
+      title: "Escolha o pendrive",
+      line: "Neste aparelho o pendrive não aparece sozinho. Toque em Liberar uma pasta e escolha o pendrive.",
+    };
+  }
+  if (pendrive.state === "connected") {
+    return {
+      status: "Conectado",
+      title: pendrive.volume.name.trim() || "Pendrive",
+      line: pendrive.volume.readOnly ? "Somente leitura." : null,
+    };
+  }
+  if (pendrive.state === "preparing") return { status: "Preparando", title: "Lendo o pendrive", line: "Aguarde alguns segundos." };
+  return { status: "Sem pendrive", title: "Nenhum pendrive", line: "Conecte um pendrive ao celular. Ele aparece aqui sozinho." };
+}
+
 /** Where the system folder picker should open for a volume; null lets the system decide. */
 export function pickerStartUri(volume: Volume): string | null {
   if (volume.initialUri) return volume.initialUri;
@@ -86,11 +118,15 @@ const extensions: Record<string, Kind> = {
   zip: "archive", rar: "archive", "7z": "archive", tar: "archive", gz: "archive",
 };
 
+/** The part after the last dot, in lower case; empty when the name has none. */
+export function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
 export function kindOf(name: string, isFolder = false): Kind {
   if (isFolder) return "folder";
-  const dot = name.lastIndexOf(".");
-  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return extensions[extension] ?? "doc";
+  return extensions[extensionOf(name)] ?? "doc";
 }
 
 const mimes: Record<string, string> = {
@@ -104,9 +140,7 @@ const mimes: Record<string, string> = {
 };
 
 export function mimeOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-  return mimes[extension] ?? "*/*";
+  return mimes[extensionOf(name)] ?? "*/*";
 }
 
 export function formatBytes(size: number): string {
@@ -150,6 +184,9 @@ export function nameFromUri(uri: string): string {
 
 /** Something chosen to be copied or moved, waiting for the person to open the destination folder. */
 export type Pending = { mode: "copy" | "move"; uri: string; name: string; isFolder: boolean; parentUri: string };
+
+/** Whether an address is the folder itself or something inside it. */
+export const isAtOrUnder = (uri: string, folderUri: string) => uri === folderUri || uri.startsWith(`${folderUri}/`);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 

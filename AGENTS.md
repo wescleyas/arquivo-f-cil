@@ -31,7 +31,9 @@ use the editor.
 
 ## App architecture
 - Keep the file manager domain and browser storage in `src/components/files`; it intentionally requires no backend and never modifies original device files.
+- Inside `src/components/files`, keep each concern in its own file so no file grows into a monolith again: pure rules in `model.ts` (tested in `src/test`), wording and fixed lists in `catalog.ts`, browser storage in `storage.ts`, state and actions in the `useFileManager` hook, and screen parts as small components that read it through `useFiles()`.
 - Persist metadata/preferences in localStorage and imported binary content in IndexedDB; browser APIs must run only in effects or user actions to preserve SSR.
 - Use manifest-only PWA metadata, without an app-shell service worker; installability must not introduce stale preview caches.
 - The phone app in `expo/` is independent of the web file manager and shares no code or data with it. On Android 11+ it browses the phone memory by path with the "all files" access (`MANAGE_EXTERNAL_STORAGE`), because the user wants a full file manager; the system folder picker stays as the route on iPhone, older Android and installs without that access.
 - Pendrive detection, the all-files access check and content addresses for opening files live in the local Android module `expo/modules/storage-volumes` and is loaded optionally; every screen must keep working when it is missing (iPhone, Quick view, older installs).
+- In `expo/`, screens in `app/` only compose: rules that need no phone go in `lib/files.ts` (tested with `bun test`), phone access in `lib/device-files.ts`, Quick view example data in `lib/example-files.ts`, hooks in `lib/use-*.ts`, and shared file-browser pieces in `components/files/`, so a rule or a row is written once.

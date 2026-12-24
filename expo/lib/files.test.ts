@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, phonePlaces, pickerStartUri, sortEntries, type Volume } from "./files";
+import { isAtOrUnder, pendriveCopy, folderNameProblem, pasteProblem, type Pending, formatBytes, isRemovableUri, kindOf, nameFromUri, pendriveState, phonePlaces, pickerStartUri, sortEntries, type Volume } from "./files";
 
 const phone: Volume = { id: "primary", name: "Armazenamento interno", removable: false, primary: true, mounted: true, readOnly: false, initialUri: null };
 const stick: Volume = { id: "3A1F-08C2", name: "SanDisk", removable: true, primary: false, mounted: true, readOnly: false, initialUri: null };
@@ -85,5 +85,22 @@ describe("memória do celular", () => {
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos/Praia/", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos2", [])).toBeNull();
     expect(pasteProblem(pending, "file:///storage/emulated/0/", [])).toBe("Este item já está nesta pasta");
+  });
+});
+
+describe("faixa do pendrive", () => {
+  test("mostra o nome do pendrive conectado e avisa quando é somente leitura", () => {
+    expect(pendriveCopy({ state: "connected", volume: { ...stick, name: " SanDisk " } }, true)).toEqual({ status: "Conectado", title: "SanDisk", line: null });
+    expect(pendriveCopy({ state: "connected", volume: { ...stick, readOnly: true } }, true).line).toBe("Somente leitura.");
+  });
+  test("sem detecção automática, pede para escolher o pendrive", () => {
+    expect(pendriveCopy({ state: "none" }, false).title).toBe("Escolha o pendrive");
+    expect(pendriveCopy({ state: "none" }, true).title).toBe("Nenhum pendrive");
+    expect(pendriveCopy({ state: "preparing" }, true).title).toBe("Lendo o pendrive");
+  });
+  test("um endereço está em uma pasta quando é ela mesma ou algo dentro dela", () => {
+    expect(isAtOrUnder("x://a/Praia", "x://a/Praia")).toBe(true);
+    expect(isAtOrUnder("x://a/Praia/Sol.jpg", "x://a/Praia")).toBe(true);
+    expect(isAtOrUnder("x://a/Praia 2", "x://a/Praia")).toBe(false);
   });
 });

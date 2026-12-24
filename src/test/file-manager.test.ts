@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { makeDemo } from "@/components/files/demo";
 import {
-  makeDemo,
+  breadcrumb,
+  copyName,
+  kindOf,
+  moveConflict,
+  nameProblem,
+  planCopies,
   trashEntries,
   validDestination,
   visibleEntries,
-  kindOf,
 } from "@/components/files/model";
 describe("Regras do gerenciador", () => {
   it("exclui e restaura uma pasta junto com seu conteúdo", () => {
@@ -43,5 +48,43 @@ describe("Regras do gerenciador", () => {
     expect(kindOf("filme.mp4")).toBe("video");
     expect(kindOf("contrato.pdf")).toBe("pdf");
     expect(kindOf("backup.zip")).toBe("archive");
+  });
+  it("não aceita nome vazio, com barra ou repetido na mesma pasta", () => {
+    const entries = makeDemo();
+    expect(nameProblem(entries, "", "root")).not.toBeNull();
+    expect(nameProblem(entries, "a/b", "root")).not.toBeNull();
+    expect(nameProblem(entries, "Projetos", "root")).not.toBeNull();
+    expect(nameProblem(entries, "Projetos", "root", "projects")).toBeNull();
+    expect(nameProblem(entries, "Projetos", "personal")).toBeNull();
+  });
+  it("uma cópia na mesma pasta ganha um nome novo, antes da extensão", () => {
+    const entries = makeDemo();
+    const note = entries.find((e) => e.id === "f2")!;
+    expect(copyName(note, "projects", entries, [])).toBe("Notas do projeto.txt");
+    expect(copyName(note, "root", entries, [])).toBe("Notas do projeto (cópia).txt");
+    const first = { ...note, id: "c1", name: "Notas do projeto (cópia).txt" };
+    expect(copyName(note, "root", [...entries, first], [])).toBe("Notas do projeto (cópia 2).txt");
+  });
+  it("copiar uma pasta leva junto o que está dentro dela", () => {
+    let n = 0;
+    const plan = planCopies(makeDemo(), ["projects"], "personal", () => `n${++n}`, 5);
+    const folder = plan.find((item) => item.source.id === "projects")!.copy;
+    const child = plan.find((item) => item.source.id === "f5")!.copy;
+    expect(folder.parent).toBe("personal");
+    expect(folder.name).toBe("Projetos");
+    expect(child.parent).toBe(folder.id);
+    expect(child.modified).toBe(5);
+  });
+  it("mover não deixa dois itens com o mesmo nome no destino", () => {
+    const entries = makeDemo();
+    entries.push({ ...entries.find((e) => e.id === "f5")!, id: "dup", parent: "personal" });
+    expect(moveConflict(entries, ["f5"], "personal")).toBe(true);
+    expect(moveConflict(entries, ["f5"], "work")).toBe(false);
+  });
+  it("o caminho mostra as pastas da principal até a aberta", () => {
+    const entries = makeDemo();
+    entries.push({ ...entries[0]!, id: "child", name: "2027", parent: "projects" });
+    const open = entries.find((e) => e.id === "child");
+    expect(breadcrumb(entries, open).map((e) => e.name)).toEqual(["Projetos", "2027"]);
   });
 });

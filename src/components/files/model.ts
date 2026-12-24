@@ -14,6 +14,10 @@ export type Entry = {
   demo?: boolean;
 };
 export type Sort = "name" | "date" | "size" | "type";
+export type Tab = "files" | "recent" | "favorites" | "trash";
+export type ViewMode = "grid" | "list";
+/** The id every top-level item has as its parent. */
+export const ROOT = "root";
 export function kindOf(name: string, mime = ""): Kind {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   if (
@@ -85,66 +89,113 @@ export function bytes(size: number): string {
   if (size < 1048576) return `${(size / 1024).toFixed(0)} KB`;
   return `${(size / 1048576).toFixed(1)} MB`;
 }
-export function makeDemo(): Entry[] {
-  const base = new Date("2026-12-23T12:00:00").getTime();
-  const folder = (id: string, name: string, favorite = false): Entry => ({
-    id,
-    name,
-    kind: "folder",
-    parent: "root",
-    size: 0,
-    modified: base,
-    favorite,
-    trashed: false,
-    opened: 0,
-    mime: "",
-    demo: true,
-  });
-  const file = (
-    id: string,
-    name: string,
-    kind: Kind,
-    size: number,
-    parent = "root",
-    favorite = false,
-  ): Entry => ({
-    id,
-    name,
-    kind,
-    size,
-    parent,
-    modified: base - Number(id.replace(/\D/g, "")) * 86400000,
-    favorite,
-    trashed: false,
-    opened: base - Number(id.replace(/\D/g, "")) * 3600000,
-    mime: kind === "image" ? "image/svg+xml" : "text/plain",
-    content:
-      kind === "doc"
-        ? `# ${name.replace(/\.[^.]+$/, "")}\n\nUm espaço para suas ideias.\n\nPlanejamento do projeto\n──────────────────────\n• Organizar referências e documentos\n• Revisar os próximos passos\n• Compartilhar a versão final\n\nEste é um arquivo de demonstração. Importe seus arquivos para visualizar o conteúdo real.`
-        : "",
-    demo: true,
-  });
-  return [
-    folder("projects", "Projetos", true),
-    folder("personal", "Pessoal"),
-    folder("photos", "Fotografias", true),
-    folder("work", "Trabalho"),
-    file("f1", "Serra ao amanhecer.svg", "image", 2048000, "root", true),
-    file("f2", "Notas do projeto.txt", "doc", 2048),
-    file("f3", "Geometria verde.svg", "image", 1580000),
-    file("f4", "Ideias para 2027.md", "doc", 4096, "root", true),
-    file("f5", "Briefing criativo.txt", "doc", 8192, "projects"),
-    file("f6", "Lista de viagens.txt", "doc", 1024, "personal"),
-    file("f7", "Dunas e silêncio.svg", "image", 3450000, "photos"),
-    file("f8", "Reunião de equipe.md", "doc", 3072, "work"),
-  ];
+/** A new folder or imported file, with the fields every fresh item starts with. */
+export function createEntry(
+  fields: Pick<Entry, "id" | "name" | "kind" | "parent" | "modified"> &
+    Partial<Pick<Entry, "size" | "mime">>,
+): Entry {
+  return { size: 0, mime: "", ...fields, favorite: false, trashed: false, opened: 0 };
 }
-export function demoImage(entry: Entry): string {
-  const art =
-    entry.id === "f3"
-      ? '<rect width="1000" height="650" fill="#d9e9dc"/><circle cx="500" cy="325" r="230" fill="#467258"/><circle cx="500" cy="325" r="170" fill="#a2bd83"/><path d="M0 650L650 0H1000V650Z" fill="#ecedcc" opacity=".5"/>'
-      : entry.id === "f7"
-        ? '<rect width="1000" height="650" fill="#e8dbbf"/><path d="M0 420Q300 170 1000 350V650H0Z" fill="#d1ab78"/><path d="M0 580Q480 200 1000 500V650H0Z" fill="#b78c5c"/>'
-        : '<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#bacace"/><stop offset="1" stop-color="#e8dfc8"/></linearGradient></defs><rect width="1000" height="650" fill="url(#sky)"/><circle cx="745" cy="160" r="62" fill="#efe8cf"/><path d="M0 480L240 180L450 380L660 230L1000 530V650H0Z" fill="#78928a"/><path d="M0 540L280 340L450 490L720 320L1000 500V650H0Z" fill="#456c60"/><path d="M0 650L250 500L490 570L800 440L1000 550V650Z" fill="#284e44"/>';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650">${art}</svg>`;
+/** Why an item cannot take this name inside a folder; null when it can. */
+export function nameProblem(
+  entries: Entry[],
+  name: string,
+  parent: string,
+  exceptId?: string,
+): string | null {
+  if (!name || /[\\/]/.test(name)) return "Informe um nome válido, sem barras.";
+  if (
+    entries.some((e) => e.parent === parent && !e.trashed && e.name === name && e.id !== exceptId)
+  )
+    return "Já existe um item com este nome.";
+  return null;
 }
+/** The name a copy takes in its folder: the same one when free, otherwise "nome (cópia)", "nome (cópia 2)"… */
+export function copyName(entry: Entry, parent: string, entries: Entry[], created: Entry[]): string {
+  const taken = (name: string, ignoreTrashed: boolean) =>
+    entries.some((x) => x.parent === parent && x.name === name && !(ignoreTrashed && x.trashed)) ||
+    created.some((x) => x.parent === parent && x.name === name);
+  if (!taken(entry.name, true)) return entry.name;
+  const dot = entry.kind === "folder" ? -1 : entry.name.lastIndexOf(".");
+  const base = dot > 0 ? entry.name.slice(0, dot) : entry.name;
+  const ext = dot > 0 ? entry.name.slice(dot) : "";
+  let name = `${base} (cópia)${ext}`;
+  let n = 2;
+  while (taken(name, false)) name = `${base} (cópia ${n++})${ext}`;
+  return name;
+}
+/** The copies to create for the chosen items and everything inside them, each beside the item it comes from. */
+export function planCopies(
+  entries: Entry[],
+  ids: string[],
+  destination: string,
+  makeId: () => string,
+  now: number,
+): { source: Entry; copy: Entry }[] {
+  const included = descendants(entries, ids);
+  const sources = entries.filter((e) => included.has(e.id));
+  const newIds = new Map(sources.map((e) => [e.id, makeId()]));
+  const created: Entry[] = [];
+  return sources.map((source) => {
+    const parent = ids.includes(source.id)
+      ? destination
+      : (newIds.get(source.parent) ?? destination);
+    const copy: Entry = {
+      ...source,
+      id: newIds.get(source.id) ?? makeId(),
+      parent,
+      name: copyName(source, parent, entries, created),
+      modified: now,
+      opened: 0,
+    };
+    created.push(copy);
+    return { source, copy };
+  });
+}
+/** Whether moving the items would put two items with the same name in the destination. */
+export function moveConflict(entries: Entry[], ids: string[], destination: string): boolean {
+  return entries.some(
+    (e) =>
+      ids.includes(e.id) &&
+      entries.some(
+        (x) => !ids.includes(x.id) && !x.trashed && x.parent === destination && x.name === e.name,
+      ),
+  );
+}
+/** The folders from the top level down to the open one. */
+export function breadcrumb(entries: Entry[], folder: Entry | undefined): Entry[] {
+  const crumbs: Entry[] = [];
+  const seen = new Set<string>();
+  let current = folder;
+  while (current && !seen.has(current.id)) {
+    crumbs.unshift(current);
+    seen.add(current.id);
+    const parent = current.parent;
+    current = entries.find((e) => e.id === parent);
+  }
+  return crumbs;
+}
+/** Puts one field back to what it was in an earlier copy of the items, for Undo. */
+export function restoreField(
+  entries: Entry[],
+  earlier: Entry[],
+  field: "favorite" | "trashed",
+): Entry[] {
+  return entries.map((e) => {
+    const old = earlier.find((x) => x.id === e.id);
+    return old ? { ...e, [field]: old[field] } : e;
+  });
+}
+const textExtensions = ["txt", "md", "json", "csv", "log", "xml", "html", "css", "js"];
+/** Whether the quick viewer can show the file as text. */
+export function isTextFile(entry: Entry): boolean {
+  return (
+    entry.kind === "doc" &&
+    (entry.mime.startsWith("text/") ||
+      textExtensions.includes(entry.name.split(".").pop()?.toLowerCase() ?? ""))
+  );
+}
+export const liveFiles = (entries: Entry[]) =>
+  entries.filter((e) => e.kind !== "folder" && !e.trashed);
+export const parentName = (entries: Entry[], entry: Entry) =>
+  entries.find((e) => e.id === entry.parent)?.name ?? "Meu espaço";
