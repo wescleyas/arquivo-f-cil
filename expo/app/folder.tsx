@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ListRenderItem } from "react-native";
-import { Alert, BackHandler, FlatList, Platform, View } from "react-native";
+import { BackHandler, FlatList, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EntryItem } from "@/components/files/EntryItem";
@@ -12,14 +12,16 @@ import { GridGap, RowDivider } from "@/components/files/rows";
 import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/SelectionBar";
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
-import { isExample, openFile, pasteEntry, removeEntry, type OpenResult } from "@/lib/device-files";
-import { hasPreview, isAtOrUnder, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
-import { impact, success, tick } from "@/lib/haptics";
+import { detailsRoute } from "@/lib/details-route";
+import { openFile, pasteEntry, type OpenResult } from "@/lib/device-files";
+import { hasPreview, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
+import { success, tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
 import { space, useThemeColors } from "@/lib/theme";
 import { useExtract } from "@/lib/use-extract";
 import { useFolderEntries } from "@/lib/use-folder-entries";
+import { useRemove } from "@/lib/use-remove";
 import { toggleViewMode, useViewMode, viewToggle } from "@/lib/view-mode";
 
 /** What to say when a file did not open; nothing when it did. */
@@ -115,66 +117,15 @@ export default function FolderScreen() {
     [router, uri],
   );
 
-  const remove = useCallback(
-    (targets: Entry[]) => {
-      if (targets.length === 0) return;
-      const run = () => {
-        const undos: (() => void)[] = [];
-        const done: Entry[] = [];
-        for (const entry of targets) {
-          try {
-            const undo = removeEntry(entry, uri);
-            if (undo) undos.unshift(undo);
-            done.push(entry);
-          } catch {
-            // Counted below as not deleted.
-          }
-        }
-        setSelection(null);
-        foldersChanged();
-        if (done.length === 0) {
-          toast.show({ message: "Não foi possível excluir. O local pode estar protegido contra alterações." });
-          return;
-        }
-        if (pending?.items.some((item) => done.some((entry) => isAtOrUnder(item.uri, entry.uri)))) setPending(null);
-        impact();
-        const all = done.length === targets.length;
-        toast.show({
-          message: all
-            ? `${itemsLabel(done)} ${done.length === 1 ? "excluído" : "excluídos"}`
-            : `${done.length} de ${targets.length} itens excluídos. Os outros estão protegidos contra alterações.`,
-          action:
-            undos.length > 0
-              ? {
-                  label: "Desfazer",
-                  onPress: () => {
-                    for (const undo of undos) undo();
-                    foldersChanged();
-                  },
-                }
-              : undefined,
-        });
-      };
-      // The phone has no trash, so a real deletion asks first; the example can be put back.
-      if (isExample) {
-        run();
-        return;
-      }
-      const one = targets.length === 1 ? targets[0] : undefined;
-      Alert.alert(
-        `Excluir ${itemsLabel(targets)}?`,
-        one
-          ? one.isFolder
-            ? "A pasta e tudo o que está nela serão apagados do aparelho. Não dá para desfazer."
-            : "O arquivo será apagado do aparelho. Não dá para desfazer."
-          : "Os itens selecionados, com tudo o que está nas pastas, serão apagados do aparelho. Não dá para desfazer.",
-        [
-          { text: "Cancelar", style: "cancel" },
-          { text: "Excluir", style: "destructive", onPress: run },
-        ],
-      );
+  const clearSelection = useCallback(() => setSelection(null), []);
+  const remove = useRemove(uri, clearSelection);
+
+  const details = useCallback(
+    (entry: Entry) => {
+      setSelection(null);
+      router.push(detailsRoute(entry, uri));
     },
-    [pending, toast, uri],
+    [router, uri],
   );
 
   const paste = useCallback(async () => {
@@ -231,12 +182,13 @@ export default function FolderScreen() {
         onPress={open}
         onSelect={select}
         onRename={rename}
+        onDetails={details}
         onChoose={chooseOne}
         onDelete={removeOne}
         onExtract={extract}
       />
     ),
-    [chooseOne, extract, mode, open, removeOne, rename, select, selected, selecting],
+    [chooseOne, details, extract, mode, open, removeOne, rename, select, selected, selecting],
   );
 
   return (

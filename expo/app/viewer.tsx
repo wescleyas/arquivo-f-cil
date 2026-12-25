@@ -1,17 +1,22 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { FlatList, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ViewerBar } from "@/components/viewer/ViewerBar";
+import { VIEWER_ACTIONS_HEIGHT, ViewerActions, ViewerBar } from "@/components/viewer/ViewerBar";
 import { VideoPage } from "@/components/viewer/VideoPage";
 import { ZoomImage } from "@/components/viewer/ZoomImage";
 import { useToast } from "@/components/ui/Toast";
 import { openFile, type OpenResult } from "@/lib/device-files";
-import { kindOf, mediaOf, viewerPosition, type Entry } from "@/lib/files";
+import { detailsRoute } from "@/lib/details-route";
+import { followIndex, kindOf, mediaOf, viewerPosition, type Entry, type Pending } from "@/lib/files";
+import { tick } from "@/lib/haptics";
+import { setPending } from "@/lib/pending";
 import { viewerColors } from "@/lib/theme";
 import { useFolderEntries } from "@/lib/use-folder-entries";
+import { useRemove } from "@/lib/use-remove";
 
 const outsideMessages: Partial<Record<OpenResult, string>> = {
   example: "No celular, o arquivo abre no aplicativo escolhido",
@@ -25,7 +30,10 @@ export default function ViewerScreen() {
   const router = useRouter();
   const toast = useToast();
   const { width, height } = useWindowDimensions();
-  const { entries, state } = useFolderEntries(params.folder ?? "");
+  const insets = useSafeAreaInsets();
+  const folder = params.folder ?? "";
+  const list = useRef<FlatList<Entry>>(null);
+  const { entries, state } = useFolderEntries(folder);
   const media = useMemo(() => mediaOf(entries), [entries]);
   const first = Math.max(0, media.findIndex((entry) => entry.uri === params.uri));
   const [index, setIndex] = useState<number | null>(null);
@@ -33,6 +41,27 @@ export default function ViewerScreen() {
   const [zoomed, setZoomed] = useState(false);
   const at = Math.min(index ?? first, Math.max(0, media.length - 1));
   const current = media[at];
+  const remove = useRemove(folder);
+
+  // After a rename or a deletion the folder is read again: the viewer stays on the same file, under its new name too.
+  const shown = useRef<{ uris: string[]; at: number }>({ uris: [], at: 0 });
+  useEffect(() => {
+    const uris = media.map((entry) => entry.uri);
+    const before = shown.current;
+    shown.current = { uris, at };
+    if (before.uris.length === 0 || uris.length === 0 || before.uris === uris) return;
+    if (before.uris.length === uris.length && before.uris.every((uri, position) => uri === uris[position])) return;
+    const next = followIndex(before.uris, uris, before.at);
+    shown.current = { uris, at: next };
+    setIndex(next);
+    list.current?.scrollToOffset({ offset: next * width, animated: false });
+  }, [media, at, width]);
+
+  // With nothing left to show, the viewer gives the folder back.
+  const emptied = state.status === "ready" && media.length === 0 && shown.current.uris.length > 0;
+  useEffect(() => {
+    if (emptied) router.back();
+  }, [emptied, router]);
 
   // A video keeps the strip: its own controls answer the taps.
   const showBar = bar || !current || kindOf(current.name) === "video";
@@ -45,7 +74,15 @@ export default function ViewerScreen() {
   const renderItem = useCallback<ListRenderItem<Entry>>(
     ({ item, index: position }) =>
       kindOf(item.name) === "video" ? (
-        <VideoPage uri={item.uri} poster={item.preview} name={item.name} width={width} height={height} active={position === at} />
+        <VideoPage
+          uri={item.uri}
+          poster={item.preview}
+          name={item.name}
+          width={width}
+          height={height}
+          reserve={VIEWER_ACTIONS_HEIGHT + insets.bottom}
+          active={position === at}
+        />
       ) : (
         <ZoomImage
           uri={item.preview ?? item.uri}
@@ -57,7 +94,7 @@ export default function ViewerScreen() {
           onZoom={setZoomed}
         />
       ),
-    [at, height, toggleBar, width],
+    [at, height, insets.bottom, toggleBar, width],
   );
 
   const openOutside = async () => {
@@ -66,11 +103,26 @@ export default function ViewerScreen() {
     if (message) toast.show({ message });
   };
 
+  // Copying and moving go on in the folders: the viewer closes and the file waits to be pasted.
+  const choose = (mode: Pending["mode"]) => {
+    if (!current) return;
+    tick();
+    setPending({ mode, items: [{ uri: current.uri, name: current.name, isFolder: false }], parentUri: folder });
+    toast.show({ message: "Abra a pasta de destino e toque em Colar aqui" });
+    router.back();
+  };
+
+  const rename = () => {
+    if (!current) return;
+    router.push({ pathname: "/rename", params: { uri: current.uri, parentUri: folder, name: current.name, folder: "" } });
+  };
+
   return (
     <View className="flex-1" style={{ backgroundColor: viewerColors.ground }}>
       <StatusBar style="light" hidden={!showBar} />
       {media.length > 0 ? (
         <FlatList
+          ref={list}
           key={width}
           data={media}
           horizontal
@@ -99,7 +151,18 @@ export default function ViewerScreen() {
           title={current?.name ?? ""}
           position={current ? viewerPosition(at, media.length) : ""}
           onClose={() => router.back()}
+          onDetails={() => {
+            if (current) router.push(detailsRoute(current, folder));
+          }}
           onOpenOutside={() => void openOutside()}
+        />
+      ) : null}
+      {showBar && current ? (
+        <ViewerActions
+          onCopy={() => choose("copy")}
+          onMove={() => choose("move")}
+          onRename={rename}
+          onDelete={() => remove([current])}
         />
       ) : null}
     </View>

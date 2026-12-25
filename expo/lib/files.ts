@@ -43,18 +43,34 @@ const standardFolders: [key: string, label: string, folder: string][] = [
 ];
 
 /**
- * The shortcuts of the phone's memory: the whole memory first, then each standard folder that exists on this phone,
- * in alphabetical order of the names shown.
+ * The shortcuts of the phone's memory: the whole memory first, then each standard folder that exists on this phone
+ * and any other shortcut found on it, in alphabetical order of the names shown.
  */
-export function phonePlaces(rootUri: string, folderNames: string[]): Place[] {
+export function phonePlaces(rootUri: string, folderNames: string[], others: Place[] = []): Place[] {
   const root = trimSlash(rootUri);
-  const places: Place[] = [{ key: "root", label: "Memória interna", uri: root }];
+  const places: Place[] = [];
   for (const [key, label, folder] of standardFolders) {
     const found = folderNames.find((name) => name.toLowerCase() === folder.toLowerCase());
     if (found) places.push({ key, label, uri: `${root}/${encodeURIComponent(found)}` });
   }
-  return [...places.slice(0, 1), ...places.slice(1).sort((a, b) => byName.compare(a.label, b.label))];
+  // One shortcut per name: the first place found for it wins.
+  for (const place of others) {
+    if (!places.some((item) => item.key === place.key)) places.push(place);
+  }
+  return [{ key: "root", label: "Memória interna", uri: root }, ...places.sort((a, b) => byName.compare(a.label, b.label))];
 }
+
+// Where WhatsApp keeps what it receives and sends: since Android 11 inside Android/media, before that at the top.
+const whatsappFolders: [key: string, label: string, path: string[]][] = [
+  ["whatsapp", "WhatsApp", ["Android", "media", "com.whatsapp", "WhatsApp", "Media"]],
+  ["whatsapp", "WhatsApp", ["WhatsApp", "Media"]],
+  ["whatsapp-business", "WhatsApp Business", ["Android", "media", "com.whatsapp.w4b", "WhatsApp Business", "Media"]],
+  ["whatsapp-business", "WhatsApp Business", ["WhatsApp Business", "Media"]],
+];
+
+/** The places WhatsApp may keep its photos, videos and documents on a phone, newest layout first; not all exist. */
+export const whatsappPlaces = (rootUri: string): Place[] =>
+  whatsappFolders.map(([key, label, path]) => ({ key, label, uri: `${trimSlash(rootUri)}/${path.map(encodeURIComponent).join("/")}` }));
 
 /** Files and folders whose name starts with a dot are the system's own, kept out of sight. */
 export const isHiddenName = (name: string) => name.startsWith(".");
@@ -159,6 +175,54 @@ export const mediaOf = <T extends { name: string; isFolder: boolean }>(entries: 
 
 /** Where the viewer stands among the photos and videos of a folder, as people say it. */
 export const viewerPosition = (index: number, total: number) => `${index + 1} de ${total}`;
+
+/**
+ * Where the viewer stands after its folder changed. It stays on the same file; when that file is gone and exactly
+ * one new one came, it was renamed and the viewer follows it; otherwise it stays in place, within what is left.
+ */
+export function followIndex(previous: string[], next: string[], at: number): number {
+  const current = previous[at];
+  const same = current === undefined ? -1 : next.indexOf(current);
+  if (same >= 0) return same;
+  const before = new Set(previous);
+  const fresh = next.filter((uri) => !before.has(uri));
+  const renamed = fresh.length === 1 && next.length === previous.length ? next.indexOf(fresh[0] ?? "") : -1;
+  return renamed >= 0 ? renamed : Math.max(0, Math.min(at, next.length - 1));
+}
+
+const kindNames: Record<Kind, string> = {
+  folder: "Pasta", image: "Imagem", audio: "Áudio", video: "Vídeo", pdf: "PDF", archive: "Arquivo compactado", doc: "Documento",
+};
+
+/** The kind of an item in words, with its extension when it has one: "Imagem (JPG)". */
+export function kindLabel(name: string, isFolder = false): string {
+  const kind = kindOf(name, isFolder);
+  const extension = isFolder ? "" : extensionOf(name).toUpperCase();
+  return extension && extension !== kindNames[kind].toUpperCase() ? `${kindNames[kind]} (${extension})` : kindNames[kind];
+}
+
+/** A date with its time, as people write it: 25/12/2026 18:44. */
+export function longDate(time: number): string {
+  const date = new Date(time);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(date.getDate())}/${two(date.getMonth() + 1)}/${date.getFullYear()} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** Where a folder sits, read from the memory down: "Memória interna › Imagens › Viagem". */
+export function locationLabel(folderUri: string, rootUri: string | null): string {
+  const read = (uri: string) => {
+    try {
+      return decodeURIComponent(uri);
+    } catch {
+      return uri;
+    }
+  };
+  const folder = trimSlash(read(folderUri));
+  const root = rootUri ? trimSlash(read(rootUri)) : null;
+  const inside = root !== null && isAtOrUnder(folder, root);
+  const rest = (inside ? folder.slice(root.length) : folder.replace(/^[a-z]+:\/\//i, "")).split("/").filter(Boolean);
+  return [...(inside ? ["Memória interna"] : []), ...rest].join(" › ");
+}
 
 /** What a folder holds: the items seen when it is opened and, when it was measured, the space everything in it takes. */
 export type FolderStats = { items: number; size: number | null };

@@ -1,7 +1,8 @@
 import { useIsFocused, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useMemo } from "react";
-import { ScrollView, View } from "react-native";
+import Constants from "expo-constants";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HomeBand } from "@/components/files/HomeBand";
@@ -63,6 +64,10 @@ export default function PlacesScreen() {
         />
         {update.release ? <UpdateNotice release={update.release} onLater={update.dismiss} /> : null}
         <PhonePlaces places={places.slice(1)} mode={mode} onOpen={open} />
+        {/* The version installed, so the person can tell whether an update went through. */}
+        <Text className="pb-stack text-center text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          Arquivo Fácil {Constants.expoConfig?.version ?? ""}
+        </Text>
       </ScrollView>
     </View>
   );

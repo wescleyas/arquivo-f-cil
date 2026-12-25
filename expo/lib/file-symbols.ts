@@ -24,6 +24,8 @@ const placeSymbols: Record<string, Symbol> = {
   movies: symbolProps("film", { android: "movie" }),
   music: symbolProps("music.note"),
   documents: symbolProps("doc.text"),
+  whatsapp: symbolProps("message"),
+  "whatsapp-business": symbolProps("message"),
 };
 
 // The hue each shortcut borrows, so the home screen and the folders speak the same colors.
@@ -34,6 +36,8 @@ const placeKinds: Record<string, Kind> = {
   movies: "video",
   music: "audio",
   documents: "doc",
+  whatsapp: "image",
+  "whatsapp-business": "image",
 };
 
 export const placeKind = (key: string): Kind => placeKinds[key] ?? "folder";

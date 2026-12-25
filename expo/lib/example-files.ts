@@ -22,7 +22,11 @@ const exampleFiles: Record<string, [string, number, number][]> = {
   "exemplo://primary/Documents": [
     ["Contrato de aluguel.pdf", 780_000, 30], ["RG frente.jpg", 1_200_000, 44], ["Currículo.docx", 64_000, 58],
   ],
-  "exemplo://primary/WhatsApp": [["Imagem recebida.jpg", 880_000, 0], ["Documento recebido.pdf", 220_000, 2]],
+  "exemplo://primary/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images": [
+    ["IMG-20261224-WA0003.jpg", 880_000, 1], ["IMG-20261223-WA0011.jpg", 1_140_000, 2], ["IMG-20261220-WA0007.jpg", 760_000, 5],
+  ],
+  "exemplo://primary/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video": [["VID-20261222-WA0002.mp4", 14_600_000, 3]],
+  "exemplo://primary/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents": [["Orçamento.pdf", 220_000, 2]],
   "exemplo://primary/DCIM/Camera": [
     ["IMG_20261223_184502.jpg", 3_870_000, 0], ["IMG_20261222_101233.jpg", 4_210_000, 1], ["IMG_20261220_163040.jpg", 3_340_000, 3],
     ["VID_20261220_163512.mp4", 86_400_000, 3], ["IMG_20261214_092755.jpg", 2_960_000, 9],
@@ -33,11 +37,16 @@ const exampleFiles: Record<string, [string, number, number][]> = {
 };
 
 const exampleSubfolders: Record<string, string[]> = {
-  "exemplo://primary": ["Android", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "Viagem", "WhatsApp"],
+  "exemplo://primary": ["Android", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "Viagem"],
   "exemplo://primary/Viagem": ["Praia"],
   "exemplo://primary/DCIM": ["Camera"],
-  "exemplo://primary/Pictures": ["Screenshots"],
-  "exemplo://primary/Android": [],
+  "exemplo://primary/Pictures": ["Screenshots", "WhatsApp"],
+  "exemplo://primary/Pictures/WhatsApp": [],
+  "exemplo://primary/Android": ["media"],
+  "exemplo://primary/Android/media": ["com.whatsapp"],
+  "exemplo://primary/Android/media/com.whatsapp": ["WhatsApp"],
+  "exemplo://primary/Android/media/com.whatsapp/WhatsApp": ["Media"],
+  "exemplo://primary/Android/media/com.whatsapp/WhatsApp/Media": ["WhatsApp Documents", "WhatsApp Images", "WhatsApp Video"],
 };
 
 type ExampleNode = { name: string; isFolder: boolean; size: number; daysAgo: number };

@@ -16,7 +16,7 @@ type Props = { places: Place[]; mode: ViewMode; onOpen: (place: Place) => void }
 
 // The shortest and the tallest an item gets when the folders are fitted to the screen.
 const ROW = { min: 48, max: 64 };
-const TILE = { min: 112, max: 168 };
+const TILE = { min: 96, max: 168 };
 const END = space.item;
 
 const clamp = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, Math.floor(value)));

@@ -38,6 +38,7 @@ import {
   planExtraction,
   sortEntries,
   trimSlash,
+  whatsappPlaces,
   type Entry,
   type FolderStats,
   type Pending,
@@ -78,7 +79,9 @@ export function phonePlacesAt(rootUri: string): Place[] {
   } catch {
     names = [];
   }
-  const places = phonePlaces(rootUri, names);
+  // WhatsApp keeps what it receives deep inside the memory, out of the folders people look in.
+  const whatsapp = whatsappPlaces(rootUri).filter((place) => canBrowse(isExample ? decodeURIComponent(place.uri) : place.uri));
+  const places = phonePlaces(rootUri, names, whatsapp);
   // The example addresses are plain text, not encoded.
   return isExample ? places.map((place) => ({ ...place, uri: decodeURIComponent(place.uri) })) : places;
 }

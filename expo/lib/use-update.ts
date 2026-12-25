@@ -16,11 +16,12 @@ let latest: Release | null = null;
 
 async function check(): Promise<Release | null> {
   if (!UPDATE_REPO || Date.now() - lastCheck < CHECK_EVERY) return latest;
-  lastCheck = Date.now();
   try {
     const answer = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
       headers: { Accept: "application/vnd.github+json" },
     });
+    // Only an answer counts as a look: without a connection the next opening tries again.
+    if (answer.ok || answer.status === 404) lastCheck = Date.now();
     if (answer.ok) latest = readRelease(await answer.json(), UPDATE_REPO);
   } catch {
     // Without a connection the app simply does not check.

@@ -53,7 +53,7 @@ const bandColors = {
 } as const;
 
 // The viewer of photos and videos is a dark room in both appearances, so the picture is the only light.
-export const viewerColors = { ground: "#000000", ink: "#ffffff", inkSoft: "#ffffffb3", scrim: "#00000099" } as const;
+export const viewerColors = { ground: "#000000", ink: "#ffffff", inkSoft: "#ffffffb3", scrim: "#00000099", danger: "#ff8a80" } as const;
 
 // One hue per kind of item, all at the same lightness and strength so no kind shouts over another.
 const kindColors = {

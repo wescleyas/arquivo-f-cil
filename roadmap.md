@@ -19,3 +19,5 @@
 
 - [x] Pastas da tela inicial em ordem alfabética; leitura e ordenação das pastas fora da tela, e tamanhos guardados entre uma abertura e outra.
 - [ ] Conferir a ordem e a rapidez das pastas grandes em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
+- [x] Atalho do WhatsApp na tela inicial, opções (copiar, mover, renomear, excluir, detalhes) no visualizador de fotos e vídeos, tela de detalhes e número da versão na tela inicial (versão 1.2.0).
+- [ ] Conferir em um celular Android real se o atalho do WhatsApp aparece e se a instalação da versão nova entra por cima da anterior (depende de instalar o aplicativo em um aparelho).

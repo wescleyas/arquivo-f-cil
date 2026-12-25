@@ -112,6 +112,16 @@ export default function RootLayout() {
                         title: "Renomear",
                       }}
                     />
+                    <Stack.Screen
+                      name="details"
+                      options={{
+                        presentation: "formSheet",
+                        sheetAllowedDetents: "fitToContents",
+                        sheetGrabberVisible: true,
+                        headerShown: true,
+                        title: "Detalhes",
+                      }}
+                    />
                   </Stack>
                 </ExpandHost>
                 <ToastHost />

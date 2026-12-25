@@ -9,6 +9,7 @@ import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
 
 export type EntryActions = {
+  onDetails: (entry: Entry) => void;
   onRename: (entry: Entry) => void;
   onChoose: (entry: Entry, mode: Pending["mode"]) => void;
   onDelete: (entry: Entry) => void;
@@ -17,7 +18,7 @@ export type EntryActions = {
 };
 
 /** The three dots of an item, opening what can be done with it. */
-export function EntryMenu({ entry, onRename, onChoose, onDelete, onExtract }: EntryActions & { entry: Entry }) {
+export function EntryMenu({ entry, onDetails, onRename, onChoose, onDelete, onExtract }: EntryActions & { entry: Entry }) {
   const colors = useThemeColors();
   const [open, setOpen] = useState(false);
   return (
@@ -38,6 +39,7 @@ export function EntryMenu({ entry, onRename, onChoose, onDelete, onExtract }: En
           { label: "Renomear", icon: "pencil", onPress: () => onRename(entry) },
           { label: "Copiar", icon: "doc.on.doc", onPress: () => onChoose(entry, "copy") },
           { label: "Mover", icon: "folder", onPress: () => onChoose(entry, "move") },
+          { label: "Detalhes", icon: "info.circle", onPress: () => onDetails(entry) },
           { label: "Excluir", icon: "trash", destructive: true, onPress: () => onDelete(entry) },
         ]}
       />

@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition } from "./files";
+  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -228,5 +228,37 @@ describe("visualizador", () => {
     ];
     expect(mediaOf(entries).map((entry) => entry.name)).toEqual(["a.jpg", "c.mp4"]);
     expect(viewerPosition(1, 2)).toBe("2 de 2");
+  });
+});
+
+describe("WhatsApp, visualizador e detalhes", () => {
+  const root = "file:///storage/emulated/0";
+  test("o atalho do WhatsApp aponta para onde ele guarda os arquivos e entra na ordem alfabética", () => {
+    const places = whatsappPlaces(root);
+    expect(places[0]?.uri).toBe(`${root}/Android/media/com.whatsapp/WhatsApp/Media`);
+    expect(places[1]?.uri).toBe(`${root}/WhatsApp/Media`);
+    expect(places[2]?.uri).toBe(`${root}/Android/media/com.whatsapp.w4b/WhatsApp%20Business/Media`);
+    // The newer place wins when both exist, and the shortcut appears once.
+    const shown = phonePlaces(root, ["Pictures", "Movies"], [places[0]!, places[1]!]);
+    expect(shown.map((place) => place.label)).toEqual(["Memória interna", "Imagens", "Vídeos", "WhatsApp"]);
+    expect(shown[3]?.uri).toBe(places[0]!.uri);
+    expect(phonePlaces(root, ["Pictures"]).map((place) => place.label)).toEqual(["Memória interna", "Imagens"]);
+  });
+  test("o visualizador acompanha o arquivo renomeado e fica no lugar quando ele é excluído", () => {
+    expect(followIndex(["a", "b", "c"], ["a", "c", "z"], 1)).toBe(2);
+    expect(followIndex(["a", "b", "c"], ["a", "c"], 1)).toBe(1);
+    expect(followIndex(["a", "b", "c"], ["a", "b"], 2)).toBe(1);
+    expect(followIndex(["a", "b", "c"], ["c", "a", "b"], 0)).toBe(1);
+    expect(followIndex(["a"], [], 0)).toBe(0);
+  });
+  test("detalhes dizem o tipo, a data e o local em palavras", () => {
+    expect(kindLabel("Praia.JPG")).toBe("Imagem (JPG)");
+    expect(kindLabel("Contrato.pdf")).toBe("PDF");
+    expect(kindLabel("Viagem", true)).toBe("Pasta");
+    expect(kindLabel("Leia-me")).toBe("Documento");
+    expect(longDate(new Date(2026, 11, 25, 18, 4).getTime())).toBe("25/12/2026 18:04");
+    expect(locationLabel(`${root}/Pictures/Minha%20viagem`, root)).toBe("Memória interna › Pictures › Minha viagem");
+    expect(locationLabel(root, root)).toBe("Memória interna");
+    expect(locationLabel("exemplo://primary/Viagem", "exemplo://primary")).toBe("Memória interna › Viagem");
   });
 });
