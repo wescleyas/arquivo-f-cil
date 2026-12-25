@@ -13,6 +13,7 @@
 - [ ] Conferir miniaturas de vídeo, extração de zip e o rodapé em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
 - [x] Tela inicial sem rolagem, tamanho e quantidade de itens no lugar de "Pasta" e visualizador de fotos e vídeos no aplicativo de celular.
 - [x] Aviso de versão nova no aplicativo de celular, com endereço fixo de instalação.
-- [ ] Ligar o aviso de versão nova ao repositório do GitHub (depende de o usuário conectar o GitHub, tornar público o repositório das versões e informar o endereço).
+- [x] Ligar o aviso de versão nova ao repositório público wescleyas/arquivo-f-cil.
+- [ ] Publicar a primeira versão (release) no GitHub com o arquivo de instalação (depende do usuário).
 - [ ] Conferir o visualizador, os tamanhos das pastas e a tela inicial em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
 
