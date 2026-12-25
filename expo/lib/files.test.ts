@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces } from "./files";
+  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -252,6 +252,8 @@ describe("WhatsApp, visualizador e detalhes", () => {
     expect(followIndex(["a"], [], 0)).toBe(0);
   });
   test("detalhes dizem o tipo, a data e o local em palavras", () => {
+    expect(kindOf("PTT-20261224-WA0001.opus")).toBe("audio");
+    expect(mimeOf("PTT-20261224-WA0001.opus")).toBe("audio/ogg");
     expect(kindLabel("Praia.JPG")).toBe("Imagem (JPG)");
     expect(kindLabel("Contrato.pdf")).toBe("PDF");
     expect(kindLabel("Viagem", true)).toBe("Pasta");

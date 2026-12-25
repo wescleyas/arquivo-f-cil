@@ -84,6 +84,8 @@ export function usedShare(space: { free: number; total: number }): number {
 const extensions: Record<string, Kind> = {
   jpg: "image", jpeg: "image", png: "image", webp: "image", gif: "image", heic: "image", bmp: "image", svg: "image",
   mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", flac: "audio", aac: "audio",
+  // WhatsApp keeps voice messages as opus and older recordings as amr.
+  opus: "audio", amr: "audio",
   mp4: "video", mov: "video", webm: "video", mkv: "video", avi: "video", "3gp": "video",
   pdf: "pdf",
   zip: "archive", rar: "archive", "7z": "archive", tar: "archive", gz: "archive",
@@ -102,7 +104,7 @@ export function kindOf(name: string, isFolder = false): Kind {
 
 const mimes: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic",
-  mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac",
+  mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac", opus: "audio/ogg", amr: "audio/amr",
   mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
   pdf: "application/pdf", zip: "application/zip", txt: "text/plain", csv: "text/csv",
   doc: "application/msword", xls: "application/vnd.ms-excel",
