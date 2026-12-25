@@ -14,10 +14,15 @@ type NativeVolumes = {
   // Missing in an installed app built before zips could be extracted.
   zipEntries?(path: string): Promise<string[]>;
   extractZip?(path: string, destination: string, entries: string[], strip: number): Promise<number>;
+  // Missing in an installed app built before folders were listed here.
+  listFolder?(path: string): Promise<Listing>;
   // Missing in an installed app built before folders showed their size.
   folderStats?(path: string, deep: boolean): Promise<FolderStats>;
   addListener?(event: "onExtractProgress", listener: (progress: ExtractProgress) => void): { remove(): void };
 };
+
+/** A folder's items in the order they are shown, as four lists of the same length. */
+export type Listing = { names: string[]; folders: boolean[]; sizes: number[]; modified: number[] };
 
 export type ExtractProgress = { done: number; total: number };
 
@@ -49,6 +54,15 @@ export function contentUriFor(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Whether this install can list a folder off the screen's thread, already in order. */
+export const listAvailable = native?.listFolder != null;
+
+/** Everything a folder shows, folders first and in alphabetical order. Rejects when it cannot be read. */
+export async function listFolderAt(path: string): Promise<Listing> {
+  if (!native?.listFolder) throw new Error("unavailable");
+  return native.listFolder(path);
 }
 
 /** Whether this install can measure a folder without reading it into JS. */

@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition } from "./files";
+  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -68,9 +68,33 @@ describe("criar, copiar e mover", () => {
 describe("memória do celular", () => {
   test("mostra a memória inteira e só as pastas padrão que existem no aparelho", () => {
     const places = phonePlaces("file:///storage/emulated/0/", ["Android", "DCIM", "download", "Minhas coisas"]);
-    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Downloads", "Câmera"]);
+    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Câmera", "Downloads"]);
     expect(places[0]?.uri).toBe("file:///storage/emulated/0");
-    expect(places[1]?.uri).toBe("file:///storage/emulated/0/download");
+    expect(places[2]?.uri).toBe("file:///storage/emulated/0/download");
+  });
+  test("as pastas da tela inicial ficam em ordem alfabética, depois da memória inteira", () => {
+    const places = phonePlaces("file:///storage/emulated/0", ["Download", "DCIM", "Pictures", "Movies", "Music", "Documents"]);
+    expect(places.map((place) => place.label)).toEqual([
+      "Memória interna", "Câmera", "Documentos", "Downloads", "Imagens", "Músicas", "Vídeos",
+    ]);
+  });
+  test("dentro de uma pasta, a ordem alfabética ignora maiúsculas e acentos", () => {
+    const sorted = sortEntries(
+      ["zebra", "Água", "banco", "Álbum", "abacaxi", "Casa"].map((name) => ({ name, isFolder: true })),
+    );
+    expect(sorted.map((item) => item.name)).toEqual(["abacaxi", "Água", "Álbum", "banco", "Casa", "zebra"]);
+  });
+  test("uma pasta lida de novo sem mudanças não é desenhada de novo; só o item que mudou é trocado", () => {
+    const read = (size: number) => [
+      { uri: "a/Fotos", name: "Fotos", isFolder: true },
+      { uri: "a/nota.txt", name: "nota.txt", isFolder: false, stamp: `${size}:1` },
+    ];
+    const first = read(10);
+    expect(keepKnown(first, read(10))).toBe(first);
+    const changed = keepKnown(first, read(20));
+    expect(changed).not.toBe(first);
+    expect(changed[0]).toBe(first[0]);
+    expect(changed[1]).not.toBe(first[1]);
   });
   test("uma pasta não vai para dentro dela mesma, com ou sem barra no fim do endereço", () => {
     const pending: Pending = {

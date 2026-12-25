@@ -17,3 +17,5 @@
 - [ ] Publicar a primeira versão (release) no GitHub com o arquivo de instalação (depende do usuário).
 - [ ] Conferir o visualizador, os tamanhos das pastas e a tela inicial em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
 
+- [x] Pastas da tela inicial em ordem alfabética; leitura e ordenação das pastas fora da tela, e tamanhos guardados entre uma abertura e outra.
+- [ ] Conferir a ordem e a rapidez das pastas grandes em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).

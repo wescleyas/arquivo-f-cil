@@ -1,8 +1,8 @@
 // What a folder holds, read again whenever something in the app changes a folder.
 import { useEffect, useState } from "react";
 
-import { listFolder } from "./device-files";
-import type { Entry } from "./files";
+import { readFolder } from "./device-files";
+import { keepKnown, type Entry } from "./files";
 import { useFoldersVersion } from "./pending";
 
 export type FolderState = { status: "loading" } | { status: "ready"; entries: Entry[] } | { status: "error" };
@@ -27,18 +27,21 @@ export function useFolderEntries(uri: string) {
   const version = useFoldersVersion();
 
   useEffect(() => {
-    // The folder is read after the screen has drawn what it already knows, or its waiting rows.
-    const timer = setTimeout(() => {
-      try {
-        const entries = listFolder(uri);
+    let live = true;
+    readFolder(uri)
+      .then((read) => {
+        // What did not change keeps the objects the screen already drew, so only the difference is drawn.
+        const entries = keepKnown(remembered.get(uri), read);
         remember(uri, entries);
-        setState({ status: "ready", entries });
-      } catch {
+        if (live) setState((current) => (current.status === "ready" && current.entries === entries ? current : { status: "ready", entries }));
+      })
+      .catch(() => {
         remembered.delete(uri);
-        setState({ status: "error" });
-      }
-    }, 0);
-    return () => clearTimeout(timer);
+        if (live) setState({ status: "error" });
+      });
+    return () => {
+      live = false;
+    };
   }, [uri, attempt, version]);
 
   return {

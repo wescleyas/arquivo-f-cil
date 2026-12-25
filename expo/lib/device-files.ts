@@ -10,6 +10,8 @@ import {
   contentUriFor,
   extractZipTo,
   folderStatsOf,
+  listAvailable,
+  listFolderAt,
   openAccessSettings,
   statsAvailable,
   zipAvailable,
@@ -159,6 +161,40 @@ export function listFolder(uri: string): Entry[] {
       return { uri: trimSlash(item.uri), name: item.name || nameFromUri(item.uri), isFolder: true };
     }),
   );
+}
+
+/**
+ * Lists a folder without holding the screen: on the phone the reading and the ordering happen outside the app's
+ * own thread, in one answer for the whole folder. Rejects when the folder cannot be read.
+ */
+export async function readFolder(uri: string): Promise<Entry[]> {
+  if (!isExample && listAvailable && uri.startsWith("file://")) {
+    const base = trimSlash(uri);
+    const { names, folders, sizes, modified } = await listFolderAt(decodeURIComponent(base.slice("file://".length)));
+    return names.map((name, index): Entry => {
+      const address = `${base}/${encodeURIComponent(name)}`;
+      if (folders[index]) return { uri: address, name, isFolder: true };
+      const details = { size: sizes[index] ?? 0, modified: modified[index] || null };
+      return {
+        uri: address,
+        name,
+        isFolder: false,
+        details: () => details,
+        preview: hasPreview(name) ? address : undefined,
+        stamp: `${details.size}:${details.modified}`,
+      };
+    });
+  }
+  // The reading waits for the screen to draw what it already has.
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      try {
+        resolve(listFolder(uri));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error("unreadable"));
+      }
+    }, 0);
+  });
 }
 
 function exampleStats(uri: string, deep: boolean): FolderStats {

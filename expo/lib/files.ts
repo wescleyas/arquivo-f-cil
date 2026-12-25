@@ -24,6 +24,8 @@ export type Entry = {
   details?: () => { size: number; modified: number | null };
   /** For a photo or a video, the address its small picture is drawn from. */
   preview?: string;
+  /** Changes whenever the file's size or date does; missing when a reading cannot tell without opening the file. */
+  stamp?: string;
 };
 
 export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
@@ -40,7 +42,10 @@ const standardFolders: [key: string, label: string, folder: string][] = [
   ["documents", "Documentos", "Documents"],
 ];
 
-/** The shortcuts of the phone's memory: the whole memory first, then each standard folder that exists on this phone. */
+/**
+ * The shortcuts of the phone's memory: the whole memory first, then each standard folder that exists on this phone,
+ * in alphabetical order of the names shown.
+ */
 export function phonePlaces(rootUri: string, folderNames: string[]): Place[] {
   const root = trimSlash(rootUri);
   const places: Place[] = [{ key: "root", label: "Memória interna", uri: root }];
@@ -48,7 +53,7 @@ export function phonePlaces(rootUri: string, folderNames: string[]): Place[] {
     const found = folderNames.find((name) => name.toLowerCase() === folder.toLowerCase());
     if (found) places.push({ key, label, uri: `${root}/${encodeURIComponent(found)}` });
   }
-  return places;
+  return [...places.slice(0, 1), ...places.slice(1).sort((a, b) => byName.compare(a.label, b.label))];
 }
 
 /** Files and folders whose name starts with a dot are the system's own, kept out of sight. */
@@ -115,12 +120,31 @@ export function shortDate(time: number): string {
 // One comparer for the whole app: building one per comparison makes a folder of thousands of files slow to open.
 const byName = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 
-/** Folders first, then names in the order people read them (Foto 2 before Foto 10). */
+/** Folders first, then names in alphabetical order, as people read them: capitals and accents apart, Foto 2 before Foto 10. */
 export function sortEntries<T extends { name: string; isFolder: boolean }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => {
     if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
     return byName.compare(a.name, b.name);
   });
+}
+
+/**
+ * A new reading of a folder with every item that did not change taken from the reading before, and that reading
+ * itself when nothing changed, so the screen draws again only what is different.
+ */
+export function keepKnown(previous: Entry[] | undefined, next: Entry[]): Entry[] {
+  if (!previous) return next;
+  const known = new Map(previous.map((entry) => [entry.uri, entry]));
+  let same = previous.length === next.length;
+  const merged = next.map((entry, index) => {
+    const old = known.get(entry.uri);
+    const unchanged =
+      old != null && old.isFolder === entry.isFolder && (entry.isFolder || (entry.stamp !== undefined && entry.stamp === old.stamp));
+    const kept = unchanged ? old : entry;
+    if (kept !== previous[index]) same = false;
+    return kept;
+  });
+  return same ? previous : merged;
 }
 
 /** Whether a file shows its own picture in place of an icon: photos and videos do. */

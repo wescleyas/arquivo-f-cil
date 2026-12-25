@@ -103,6 +103,7 @@ export function exampleList(uri: string): Entry[] {
         isFolder: false,
         details: () => ({ size: node.size, modified: Date.now() - node.daysAgo * day }),
         preview: hasPreview(node.name) ? examplePicture(node.name) : undefined,
+        stamp: `${node.size}:${node.daysAgo}`,
       };
     }),
   );

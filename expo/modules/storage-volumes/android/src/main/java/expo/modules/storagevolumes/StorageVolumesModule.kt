@@ -2,6 +2,9 @@ package expo.modules.storagevolumes
 
 import android.content.Context
 import android.content.Intent
+import android.icu.text.CollationKey
+import android.icu.text.Collator
+import android.icu.text.RuleBasedCollator
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -12,17 +15,39 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.Charset
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+/** One item of a folder being listed, with the key its name is ordered by. */
+private class Listed(val file: File, val folder: Boolean, val key: CollationKey)
+
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
- * the app browse that memory by path, turns a path into an address another app may open, measures folders, and
- * reads and extracts zip files without loading them into memory.
+ * the app browse that memory by path, turns a path into an address another app may open, lists and measures
+ * folders, and reads and extracts zip files without loading them into memory.
  */
 class StorageVolumesModule : Module() {
+  // Folders are read on threads of their own, away from the single queue the other functions share, so the long
+  // measurement of a big folder never holds back the listing of the folder being opened.
+  private val quick: ExecutorService = Executors.newFixedThreadPool(4)
+  private val slow: ExecutorService = Executors.newFixedThreadPool(2)
+
+  private fun answer(executor: ExecutorService, promise: Promise, work: () -> Any?) {
+    executor.execute {
+      try {
+        promise.resolve(work())
+      } catch (error: Throwable) {
+        promise.reject("ERR_FOLDER", error.message, error)
+      }
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("LovableStorageVolumes")
 
@@ -44,13 +69,41 @@ class StorageVolumesModule : Module() {
       withZip(path) { zip -> zip.entries().toList().map { it.name } }
     }
 
-    AsyncFunction("folderStats") { path: String, deep: Boolean ->
-      folderStats(path, deep)
+    AsyncFunction("listFolder") { path: String, promise: Promise ->
+      answer(quick, promise) { listFolder(path) }
+    }
+
+    AsyncFunction("folderStats") { path: String, deep: Boolean, promise: Promise ->
+      answer(if (deep) slow else quick, promise) { folderStats(path, deep) }
     }
 
     AsyncFunction("extractZip") { path: String, destination: String, entries: List<String>, strip: Int ->
       extractZip(path, destination, entries, strip)
     }
+  }
+
+  /**
+   * Everything a folder shows, already in the order it is read on screen: folders first, then names in alphabetical
+   * order, ignoring capitals and accents and counting numbers as numbers (Foto 2 before Foto 10). The system's
+   * hidden items are left out. One answer for the whole folder, as four lists of the same length.
+   */
+  private fun listFolder(path: String): Map<String, Any?> {
+    val children = File(path).listFiles() ?: throw IOException("The folder cannot be read")
+    val collator = Collator.getInstance(Locale("pt", "BR"))
+    collator.strength = Collator.PRIMARY
+    if (collator is RuleBasedCollator) {
+      collator.numericOrdering = true
+    }
+    val listed = children
+      .filter { !it.name.startsWith(".") }
+      .map { Listed(it, it.isDirectory, collator.getCollationKey(it.name)) }
+      .sortedWith(compareBy<Listed> { !it.folder }.thenBy { it.key })
+    return mapOf(
+      "names" to listed.map { it.file.name },
+      "folders" to listed.map { it.folder },
+      "sizes" to listed.map { if (it.folder) 0.0 else it.file.length().toDouble() },
+      "modified" to listed.map { it.file.lastModified().toDouble() }
+    )
   }
 
   /**
