@@ -52,6 +52,9 @@ const bandColors = {
   dark: { ground: "#123a45", ink: "#ffffff", inkSoft: "#c5d6da", track: "#ffffff2e", button: "#ecf2f3", buttonInk: "#0b2a33" },
 } as const;
 
+// The viewer of photos and videos is a dark room in both appearances, so the picture is the only light.
+export const viewerColors = { ground: "#000000", ink: "#ffffff", inkSoft: "#ffffffb3", scrim: "#00000099" } as const;
+
 // One hue per kind of item, all at the same lightness and strength so no kind shouts over another.
 const kindColors = {
   light: { folder: "#008aa5", image: "#368e5b", video: "#8a67b1", audio: "#ac5c84", pdf: "#b45d53", archive: "#a26f17", doc: "#487cbd" },

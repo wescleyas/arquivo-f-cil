@@ -129,6 +129,26 @@ export function hasPreview(name: string): boolean {
   return kind === "image" || kind === "video";
 }
 
+/** The photos and videos of a folder, in the order the folder shows them: what the viewer walks through. */
+export const mediaOf = <T extends { name: string; isFolder: boolean }>(entries: T[]): T[] =>
+  entries.filter((entry) => !entry.isFolder && hasPreview(entry.name));
+
+/** Where the viewer stands among the photos and videos of a folder, as people say it. */
+export const viewerPosition = (index: number, total: number) => `${index + 1} de ${total}`;
+
+/** What a folder holds: the items seen when it is opened and, when it was measured, the space everything in it takes. */
+export type FolderStats = { items: number; size: number | null };
+
+/** How many items a folder holds, in words. */
+export function countLabel(items: number): string {
+  if (items <= 0) return "Vazia";
+  return items === 1 ? "1 item" : `${items} itens`;
+}
+
+/** A folder's line under its name: the space it takes with its number of items, or the number alone. */
+export const statsLabel = (stats: FolderStats) =>
+  stats.size === null ? countLabel(stats.items) : `${formatBytes(stats.size)} (${stats.items})`;
+
 export const isZip = (name: string) => extensionOf(name) === "zip";
 
 /** The last readable part of a folder address, for a folder the system gave no name. */

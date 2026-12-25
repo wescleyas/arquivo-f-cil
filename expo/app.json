@@ -2,7 +2,7 @@
   "expo": {
     "name": "Arquivo Fácil",
     "slug": "p90db6075d1a44f5c9a73c050f0e3a939",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -29,7 +29,8 @@
       "expo-web-browser",
       "expo-image",
       "expo-font",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-video"
     ],
     "android": {
       "package": "app.arquivofacil.fmwqfg",

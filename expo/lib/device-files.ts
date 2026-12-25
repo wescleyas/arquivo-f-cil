@@ -6,7 +6,16 @@ import type * as IntentLauncherModule from "expo-intent-launcher";
 import type * as SharingModule from "expo-sharing";
 import { Platform } from "react-native";
 
-import { contentUriFor, extractZipTo, openAccessSettings, zipAvailable, zipEntryNames, type ExtractProgress } from "@/modules/storage-volumes";
+import {
+  contentUriFor,
+  extractZipTo,
+  folderStatsOf,
+  openAccessSettings,
+  statsAvailable,
+  zipAvailable,
+  zipEntryNames,
+  type ExtractProgress,
+} from "@/modules/storage-volumes";
 
 import {
   exampleAttach,
@@ -28,6 +37,7 @@ import {
   sortEntries,
   trimSlash,
   type Entry,
+  type FolderStats,
   type Pending,
   type Place,
   type Volume,
@@ -149,6 +159,36 @@ export function listFolder(uri: string): Entry[] {
       return { uri: trimSlash(item.uri), name: item.name || nameFromUri(item.uri), isFolder: true };
     }),
   );
+}
+
+function exampleStats(uri: string, deep: boolean): FolderStats {
+  const entries = exampleList(uri);
+  if (!deep) return { items: entries.length, size: null };
+  let size = 0;
+  const walk = (folder: string) => {
+    for (const entry of exampleList(folder)) {
+      if (entry.isFolder) walk(entry.uri);
+      else size += entry.details?.().size ?? 0;
+    }
+  };
+  walk(uri);
+  return { items: entries.length, size };
+}
+
+/**
+ * How many items a folder shows and, when `deep`, the space everything inside it takes. An install that cannot
+ * measure answers the number of items alone; null when the folder cannot be read.
+ */
+export async function folderStats(uri: string, deep: boolean): Promise<FolderStats | null> {
+  if (isExample) return exampleStats(uri, deep);
+  try {
+    const direct = uri.startsWith("file://");
+    if (statsAvailable && direct) return await folderStatsOf(decodeURIComponent(trimSlash(uri).slice("file://".length)), deep);
+    const items = new Directory(uri).list().filter((item) => !direct || !isHiddenName(item.name || ""));
+    return { items: items.length, size: null };
+  } catch {
+    return null;
+  }
 }
 
 export type Extracted = { folder: string; uri: string; files: number };

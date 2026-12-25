@@ -6,10 +6,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HomeBand } from "@/components/files/HomeBand";
 import { PhonePlaces } from "@/components/files/PhonePlaces";
+import { UpdateNotice } from "@/components/files/UpdateNotice";
 import { useToast } from "@/components/ui/Toast";
 import { phonePlacesAt, requestPhoneAccess, rootUriOf, storageSpace } from "@/lib/device-files";
 import type { Place } from "@/lib/files";
 import { tick } from "@/lib/haptics";
+import { useUpdate } from "@/lib/use-update";
 import { useVolumes } from "@/lib/use-volumes";
 import { useViewMode } from "@/lib/view-mode";
 
@@ -20,6 +22,7 @@ export default function PlacesScreen() {
   const focused = useIsFocused();
   const mode = useViewMode();
   const snapshot = useVolumes();
+  const update = useUpdate();
 
   // The phone's own memory: every folder at once, after the person allows it in Android's settings.
   const access = snapshot?.access ?? "unavailable";
@@ -49,7 +52,8 @@ export default function PlacesScreen() {
     // The screen ends above the phone's own bar at the bottom, so nothing scrolls underneath it.
     <View className="flex-1 bg-background" style={{ paddingBottom: insets.bottom }}>
       {focused ? <StatusBar style="light" /> : null}
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+      {/* Everything fits the screen: the folders take the room the band leaves and size themselves to it. */}
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }} alwaysBounceVertical={false}>
         <HomeBand
           access={phoneRoot ? access : "unavailable"}
           ready={root != null || (access === "granted" && phoneRoot != null)}
@@ -57,6 +61,7 @@ export default function PlacesScreen() {
           onOpen={() => open(root ?? { key: "root", label: "Memória interna", uri: phoneRoot ?? "" })}
           onAllow={allow}
         />
+        {update.release ? <UpdateNotice release={update.release} onLater={update.dismiss} /> : null}
         <PhonePlaces places={places.slice(1)} mode={mode} onOpen={open} />
       </ScrollView>
     </View>

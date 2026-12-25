@@ -1,34 +1,62 @@
 import { SymbolView } from "expo-symbols";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { placeKind, placeSymbol } from "@/lib/file-symbols";
-import type { Place } from "@/lib/files";
+import { statsLabel, type Place } from "@/lib/files";
 import { readable } from "@/lib/layout";
 import { symbolProps } from "@/lib/symbols";
-import { useKindColors, useThemeColors } from "@/lib/theme";
+import { space, useKindColors, useThemeColors } from "@/lib/theme";
+import { useFolderStats } from "@/lib/use-folder-stats";
 import { toggleViewMode, viewToggle, type ViewMode } from "@/lib/view-mode";
 
 import { ItemRow, ItemTile, RowDivider, SectionTitle } from "./rows";
 
 type Props = { places: Place[]; mode: ViewMode; onOpen: (place: Place) => void };
 
-/** The shortcuts to the folders every phone has, as a list or as a grid of two columns. */
-export function PhonePlaces({ places, mode, onOpen }: Props) {
+// The shortest and the tallest an item gets when the folders are fitted to the screen.
+const ROW = { min: 48, max: 64 };
+const TILE = { min: 112, max: 168 };
+const END = space.item;
+
+const clamp = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, Math.floor(value)));
+
+/** One shortcut, with the space its folder takes and how many items it holds. */
+function PlaceItem({ place, mode, fit, onOpen }: { place: Place; mode: ViewMode; fit: number; onOpen: (place: Place) => void }) {
   const colors = useThemeColors();
   const kindColors = useKindColors();
-  if (places.length === 0) return null;
-  const toggle = viewToggle(mode);
-  const items = places.map((place) => ({
-    key: place.key,
+  const stats = useFolderStats(place.uri, true);
+  const item = {
     symbol: placeSymbol(place.key),
     tint: kindColors[placeKind(place.key)],
     title: place.label,
+    subtitle: stats === undefined ? "Calculando…" : stats ? statsLabel(stats) : null,
     label: `Abrir ${place.label}`,
     onPress: () => onOpen(place),
-  }));
+    fit,
+  };
+  if (mode === "grid") return <ItemTile {...item} />;
+  return <ItemRow {...item} trailing={<SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />} />;
+}
+
+/**
+ * The shortcuts to the folders every phone has, as a list or as a grid of two columns. They share the room the
+ * screen has left, each as tall as fits, so the home screen is seen whole without scrolling.
+ */
+export function PhonePlaces({ places, mode, onOpen }: Props) {
+  const colors = useThemeColors();
+  const [room, setRoom] = useState<number | null>(null);
+  if (places.length === 0) return null;
+  const toggle = viewToggle(mode);
+  const grid = mode === "grid";
+  const lines = grid ? Math.ceil(places.length / 2) : places.length;
+  const gaps = grid ? space.item * (lines - 1) : lines;
+  const range = grid ? TILE : ROW;
+  const fit = clamp(((room ?? 0) - END - gaps) / lines, range);
   return (
-    <>
+    <View className="flex-1">
       <SectionTitle
+        tight
         trailing={
           <Pressable
             accessibilityRole="button"
@@ -42,23 +70,26 @@ export function PhonePlaces({ places, mode, onOpen }: Props) {
       >
         Pastas
       </SectionTitle>
-      {mode === "grid" ? (
-        <View style={readable} className="flex-row flex-wrap gap-item px-margin">
-          {items.map(({ key, ...item }) => (
-            <ItemTile key={key} {...item} subtitle="Pasta" />
-          ))}
-        </View>
-      ) : (
-        items.map(({ key, ...item }, index) => (
-          <View key={key}>
-            {index > 0 ? <RowDivider /> : null}
-            <ItemRow
-              {...item}
-              trailing={<SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />}
-            />
+      <View
+        className="flex-1"
+        style={{ minHeight: range.min * lines + gaps + END, paddingBottom: END }}
+        onLayout={(event) => setRoom(event.nativeEvent.layout.height)}
+      >
+        {room === null ? null : grid ? (
+          <View style={readable} className="flex-row flex-wrap gap-item px-margin">
+            {places.map((place) => (
+              <PlaceItem key={place.key} place={place} mode={mode} fit={fit} onOpen={onOpen} />
+            ))}
           </View>
-        ))
-      )}
-    </>
+        ) : (
+          places.map((place, index) => (
+            <View key={place.key}>
+              {index > 0 ? <RowDivider /> : null}
+              <PlaceItem place={place} mode={mode} fit={fit} onOpen={onOpen} />
+            </View>
+          ))
+        )}
+      </View>
+    </View>
   );
 }

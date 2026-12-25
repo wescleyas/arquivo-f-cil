@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, freeName, hasPreview, isZip, planExtraction } from "./files";
+  type Pending, countLabel, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -177,5 +177,32 @@ describe("extrair zip", () => {
   test("um zip sem nada aproveitável não cria pasta", () => {
     expect(planExtraction("Vazio.zip", ["__MACOSX/", ".DS_Store"], [])).toBeNull();
     expect(planExtraction("Vazio.zip", [], [])).toBeNull();
+  });
+});
+
+describe("o que uma pasta guarda", () => {
+  test("no lugar de \"Pasta\" vai a quantidade de itens", () => {
+    expect(countLabel(7)).toBe("7 itens");
+    expect(countLabel(1)).toBe("1 item");
+    expect(countLabel(0)).toBe("Vazia");
+  });
+
+  test("as pastas da tela inicial mostram o espaço usado e a quantidade de itens", () => {
+    expect(statsLabel({ size: 889 * 1024 ** 2, items: 68 })).toBe("889 MB (68)");
+    expect(statsLabel({ size: 3.4 * 1024 ** 3, items: 755 })).toBe("3,4 GB (755)");
+    expect(statsLabel({ size: null, items: 7 })).toBe("7 itens");
+  });
+});
+
+describe("visualizador", () => {
+  test("percorre só as fotos e os vídeos da pasta, na ordem dela", () => {
+    const entries = [
+      { name: "Praia", isFolder: true },
+      { name: "a.jpg", isFolder: false },
+      { name: "b.pdf", isFolder: false },
+      { name: "c.mp4", isFolder: false },
+    ];
+    expect(mediaOf(entries).map((entry) => entry.name)).toEqual(["a.jpg", "c.mp4"]);
+    expect(viewerPosition(1, 2)).toBe("2 de 2");
   });
 });

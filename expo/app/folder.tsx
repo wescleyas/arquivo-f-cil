@@ -13,7 +13,7 @@ import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/Selection
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { isExample, openFile, pasteEntry, removeEntry, type OpenResult } from "@/lib/device-files";
-import { isAtOrUnder, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
+import { hasPreview, isAtOrUnder, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
 import { impact, success, tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
@@ -73,10 +73,15 @@ export default function FolderScreen() {
         offer(entry);
         return;
       }
+      // A photo or a video opens here, among the others of its folder.
+      if (hasPreview(entry.name)) {
+        router.push({ pathname: "/viewer", params: { folder: uri, uri: entry.uri } });
+        return;
+      }
       const message = openMessages[await openFile(entry)];
       if (message) toast.show({ message });
     },
-    [offer, router, toast],
+    [offer, router, toast, uri],
   );
 
   const select = useCallback((entry: Entry) => {

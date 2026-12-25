@@ -4,7 +4,7 @@
  */
 import { requireOptionalNativeModule } from "expo";
 
-import type { Snapshot } from "@/lib/files";
+import type { FolderStats, Snapshot } from "@/lib/files";
 
 type NativeVolumes = {
   getSnapshot(): Snapshot;
@@ -14,6 +14,8 @@ type NativeVolumes = {
   // Missing in an installed app built before zips could be extracted.
   zipEntries?(path: string): Promise<string[]>;
   extractZip?(path: string, destination: string, entries: string[], strip: number): Promise<number>;
+  // Missing in an installed app built before folders showed their size.
+  folderStats?(path: string, deep: boolean): Promise<FolderStats>;
   addListener?(event: "onExtractProgress", listener: (progress: ExtractProgress) => void): { remove(): void };
 };
 
@@ -47,6 +49,15 @@ export function contentUriFor(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Whether this install can measure a folder without reading it into JS. */
+export const statsAvailable = native?.folderStats != null;
+
+/** A folder's number of items and, when `deep`, the space of everything inside it. Rejects when it cannot be read. */
+export async function folderStatsOf(path: string, deep: boolean): Promise<FolderStats> {
+  if (!native?.folderStats) throw new Error("unavailable");
+  return native.folderStats(path, deep);
 }
 
 /** Whether this install can read and extract zip files. */

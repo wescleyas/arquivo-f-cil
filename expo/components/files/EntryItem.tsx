@@ -1,8 +1,9 @@
 import { memo, useMemo } from "react";
 
 import { kindSymbols } from "@/lib/file-symbols";
-import { formatBytes, kindOf, shortDate, type Entry } from "@/lib/files";
+import { countLabel, formatBytes, kindOf, shortDate, type Entry } from "@/lib/files";
 import { useKindColors } from "@/lib/theme";
+import { useFolderStats } from "@/lib/use-folder-stats";
 import type { ViewMode } from "@/lib/view-mode";
 
 import { EntryMenu, SelectMark, type EntryActions } from "./entry-parts";
@@ -19,7 +20,7 @@ type Props = EntryActions & {
 };
 
 /**
- * A file or folder inside a folder, as a line or as a tile, with its size, date and actions. Drawn again only
+ * A file or folder inside a folder, as a line or as a tile, with its size or number of items, date and actions. Drawn again only
  * when something about it changes, so a long folder scrolls and selects without redrawing every item.
  */
 export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selected, onPress, onSelect, ...actions }: Props) {
@@ -33,7 +34,9 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
   }, [entry]);
   const kind = kindOf(entry.name, entry.isFolder);
   const preview = useMemo(() => (entry.preview ? { uri: entry.preview, video: kind === "video" } : undefined), [entry.preview, kind]);
-  const size = details ? formatBytes(details.size) : null;
+  // A folder says how many items it holds; a file, its size.
+  const stats = useFolderStats(entry.isFolder ? entry.uri : null);
+  const size = entry.isFolder ? (stats ? countLabel(stats.items) : null) : details ? formatBytes(details.size) : null;
   const shared = {
     symbol: kindSymbols[kind],
     tint: kindColors[kind],
@@ -46,6 +49,6 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
     onLongPress: selecting ? undefined : () => onSelect(entry),
     trailing: selecting ? <SelectMark selected={selected} /> : <EntryMenu entry={entry} {...actions} />,
   };
-  if (mode === "grid") return <ItemTile {...shared} subtitle={entry.isFolder ? "Pasta" : size} />;
+  if (mode === "grid") return <ItemTile {...shared} subtitle={size} />;
   return <ItemRow {...shared} subtitle={size} meta={details?.modified ? shortDate(details.modified) : null} />;
 });

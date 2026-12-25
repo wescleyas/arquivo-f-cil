@@ -31,6 +31,9 @@ export function IconTile({ symbol, tint, size = 40, preview }: IconTileProps) {
 /** The height of the top of a tile, where the item's icon or its own picture goes. */
 const TILE_PICTURE_HEIGHT = 88;
 
+/** What a fitted tile keeps under its picture: one line of name and one of detail, with the tile's inset around them. */
+const TILE_TEXT_HEIGHT = 68;
+
 /** The hairline between two rows, starting where the row's text starts. */
 export function RowDivider() {
   return (
@@ -45,9 +48,9 @@ export function GridGap() {
   return <View style={{ height: space.item }} />;
 }
 
-export function SectionTitle({ children, trailing }: { children: ReactNode; trailing?: ReactNode }) {
+export function SectionTitle({ children, trailing, tight }: { children: ReactNode; trailing?: ReactNode; tight?: boolean }) {
   return (
-    <View style={readable} className="flex-row items-center pb-item pl-margin pr-stack pt-group">
+    <View style={readable} className={cn("flex-row items-center pl-margin pr-stack", tight ? "pb-inline pt-stack" : "pb-item pt-group")}>
       <Text accessibilityRole="header" className="flex-1 text-[22px] font-bold text-foreground">
         {children}
       </Text>
@@ -77,10 +80,12 @@ export type ItemProps = {
   selected?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
+  /** The height the item is given when a screen fits its items to the space it has; the item's own otherwise. */
+  fit?: number;
 };
 
 /** One item as a line of a list. */
-export function ItemRow({ symbol, tint, title, preview, subtitle, meta, trailing, label, selected, onPress, onLongPress }: ItemProps) {
+export function ItemRow({ symbol, tint, title, preview, subtitle, meta, trailing, label, selected, onPress, onLongPress, fit }: ItemProps) {
   return (
     <View style={readable} className={cn("flex-row items-center pl-margin pr-stack", selected && "bg-primary/10")}>
       <Pressable
@@ -89,7 +94,8 @@ export function ItemRow({ symbol, tint, title, preview, subtitle, meta, trailing
         accessibilityState={selected === undefined ? undefined : { selected }}
         onPress={onPress}
         onLongPress={onLongPress}
-        className="min-h-[64px] flex-1 flex-row items-center gap-item active:opacity-60"
+        className="flex-1 flex-row items-center gap-item active:opacity-60"
+        style={{ minHeight: fit ?? 64 }}
       >
         <IconTile symbol={symbol} tint={tint} preview={preview} />
         <View className="flex-1">
@@ -114,7 +120,7 @@ export function ItemRow({ symbol, tint, title, preview, subtitle, meta, trailing
 }
 
 /** One item as a tile of the two-column grid. */
-export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, label, selected, onPress, onLongPress }: ItemProps) {
+export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, label, selected, onPress, onLongPress, fit }: ItemProps) {
   const colors = useThemeColors();
   const width = useTileWidth();
   return (
@@ -124,11 +130,14 @@ export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, lab
       accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={{ width, borderWidth: hairline, borderColor: selected ? colors.primary : colors.border }}
+      style={{ width, height: fit, borderWidth: hairline, borderColor: selected ? colors.primary : colors.border }}
       className={cn("overflow-hidden rounded-card active:opacity-70", selected ? "bg-primary/10" : "bg-card")}
     >
       {/* Every tile leads with a wash of the item's hue: its icon on it, or its own picture edge to edge. */}
-      <View className="items-center justify-center" style={{ height: TILE_PICTURE_HEIGHT, backgroundColor: `${tint}24` }}>
+      <View
+        className="items-center justify-center"
+        style={{ height: fit ? Math.max(44, fit - TILE_TEXT_HEIGHT) : TILE_PICTURE_HEIGHT, backgroundColor: `${tint}24` }}
+      >
         <Preview source={preview}>
           <SymbolView {...symbol} size={34} tintColor={tint} />
         </Preview>
@@ -139,7 +148,10 @@ export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, lab
         </View>
       </View>
       <View className="p-item">
-        <Text numberOfLines={2} className="min-h-[40px] text-[15px] font-semibold leading-[20px] text-foreground">
+        <Text
+          numberOfLines={fit ? 1 : 2}
+          className={cn("text-[15px] font-semibold leading-[20px] text-foreground", !fit && "min-h-[40px]")}
+        >
           {title}
         </Text>
         {subtitle ? (

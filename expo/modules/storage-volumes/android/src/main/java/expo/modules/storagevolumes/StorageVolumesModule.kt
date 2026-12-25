@@ -19,8 +19,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
- * the app browse that memory by path, turns a path into an address another app may open, and reads and
- * extracts zip files without loading them into memory.
+ * the app browse that memory by path, turns a path into an address another app may open, measures folders, and
+ * reads and extracts zip files without loading them into memory.
  */
 class StorageVolumesModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -44,9 +44,37 @@ class StorageVolumesModule : Module() {
       withZip(path) { zip -> zip.entries().toList().map { it.name } }
     }
 
+    AsyncFunction("folderStats") { path: String, deep: Boolean ->
+      folderStats(path, deep)
+    }
+
     AsyncFunction("extractZip") { path: String, destination: String, entries: List<String>, strip: Int ->
       extractZip(path, destination, entries, strip)
     }
+  }
+
+  /**
+   * How many items a folder shows when opened and, when `deep`, the bytes of everything inside it, however deep.
+   * The system's hidden items are not counted as items, but their size is part of the folder's.
+   */
+  private fun folderStats(path: String, deep: Boolean): Map<String, Any?> {
+    val children = File(path).listFiles() ?: throw IOException("The folder cannot be read")
+    val items = children.count { !it.name.startsWith(".") }
+    if (!deep) {
+      return mapOf("items" to items, "size" to null)
+    }
+    var size = 0L
+    val pending = ArrayDeque<File>()
+    pending.addAll(children)
+    while (pending.isNotEmpty()) {
+      val file = pending.removeLast()
+      if (file.isDirectory) {
+        file.listFiles()?.let { pending.addAll(it) }
+      } else {
+        size += file.length()
+      }
+    }
+    return mapOf("items" to items, "size" to size.toDouble())
   }
 
   /** Opens a zip whose names are UTF-8, or, failing that, written the way old programs wrote them. */
