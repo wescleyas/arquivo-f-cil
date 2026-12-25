@@ -92,7 +92,7 @@ class StorageVolumesModule : Module() {
     val collator = Collator.getInstance(Locale("pt", "BR"))
     collator.strength = Collator.PRIMARY
     if (collator is RuleBasedCollator) {
-      collator.numericOrdering = true
+      collator.numericCollation = true
     }
     val listed = children
       .filter { !it.name.startsWith(".") }
