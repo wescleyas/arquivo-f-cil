@@ -1,0 +1,33 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "info": {
+      "en-US": {
+        "title": "Arquivo Fácil: Arquivos",
+        "subtitle": "Pastas, renomear e visualizar",
+        "description": "Seus arquivos em ordem, sem complicação.\n\nArquivo Fácil ajuda você a organizar documentos, imagens e vídeos em pastas do seu jeito. Tudo fica em um só lugar, simples de achar e de usar.\n\nCrie pastas novas em poucos toques, renomeie o que precisar e abra seus arquivos direto no visualizador integrado.\n\nQuando quiser enviar algo a alguém, compartilhe o arquivo com os outros apps do seu aparelho.\n\nO que você pode fazer:\n- Criar pastas para separar seus arquivos\n- Renomear arquivos e pastas\n- Visualizar arquivos sem sair do app\n- Compartilhar com outros apps\n- Acessar atalhos rápidos a partir do ícone do app\n\nUm gerenciador leve, com visual limpo e feito para o dia a dia.",
+        "keywords": [
+          "gerenciador",
+          "documentos",
+          "organizar",
+          "pasta",
+          "compartilhar",
+          "visualizador",
+          "vídeo",
+          "imagem",
+          "arquivar"
+        ],
+        "promoText": ""
+      }
+    }
+  },
+  "play": {
+    "info": {
+      "en-US": {
+        "title": "Arquivo Fácil: Gerenciador",
+        "shortDescription": "Organize arquivos em pastas, renomeie, visualize e compartilhe com facilidade.",
+        "fullDescription": "Arquivo Fácil é um gerenciador de arquivos pensado para quem quer encontrar tudo rapidamente, sem menus complicados.\n\nCom o app, você cria pastas para separar documentos, imagens e vídeos do jeito que preferir. A organização fica clara, e cada item está sempre à mão na tela de locais.\n\nPrecisa mudar um nome? Basta renomear o arquivo ou a pasta em poucos toques. Também é possível abrir o conteúdo no visualizador integrado, inclusive vídeos, sem precisar de outro programa.\n\nQuando for a hora de enviar algo a alguém, use o compartilhamento para mandar o item por qualquer outro aplicativo instalado no aparelho. Se um arquivo for movido ou apagado da pasta, você recebe um aviso claro de que ele não está mais ali.\n\nPrincipais recursos:\n- Criar novas pastas para organizar arquivos\n- Renomear pastas e arquivos\n- Visualizar documentos, imagens e vídeos\n- Compartilhar com outros aplicativos\n- Atalhos rápidos a partir do ícone na tela inicial\n- Interface limpa, leve e fácil de usar\n\nSe você busca uma forma simples de manter documentos e mídias em ordem, este gerenciador oferece o essencial para o dia a dia."
+      }
+    }
+  }
+}
