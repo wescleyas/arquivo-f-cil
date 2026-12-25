@@ -36,7 +36,8 @@
       "package": "app.arquivofacil.fmwqfg",
       "permissions": [
         "android.permission.MANAGE_EXTERNAL_STORAGE"
-      ]
+      ],
+      "versionCode": 2
     }
   }
 }
