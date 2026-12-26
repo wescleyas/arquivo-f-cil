@@ -82,27 +82,34 @@ export const EntryCard = memo(function EntryCard({
           </span>
         )}
         <span className="entry-caption">
-          <strong>{e.name}</strong>
-          <span>
-            {e.kind === "folder"
-              ? `${count} ${count === 1 ? "item" : "itens"}`
-              : `${bytes(e.size)} · ${formatDate(e.modified)}`}
+          <strong title={e.name}>{e.name}</strong>
+          <span className="entry-meta">
+            <span>
+              {e.kind === "folder" ? `${count} ${count === 1 ? "item" : "itens"}` : bytes(e.size)}
+            </span>
+            {e.kind !== "folder" && <span className="entry-date">{formatDate(e.modified)}</span>}
           </span>
         </span>
       </button>
+      {(selecting || e.favorite) && (
+        <div className="entry-mark">
+          {selecting ? (
+            <button
+              className="icon-button check-button"
+              aria-label={`Selecionar ${e.name}`}
+              aria-pressed={checked}
+              onClick={() => actions.toggleSelected(e.id)}
+            >
+              {checked ? <CheckSquare size={20} /> : <span className="empty-checkbox" />}
+            </button>
+          ) : (
+            <span className="favorite-mark" role="img" aria-label="Favorito">
+              <Star size={14} fill="currentColor" />
+            </span>
+          )}
+        </div>
+      )}
       <div className="entry-tools">
-        {selecting ? (
-          <button
-            className="icon-button check-button"
-            aria-label={`Selecionar ${e.name}`}
-            aria-pressed={checked}
-            onClick={() => actions.toggleSelected(e.id)}
-          >
-            {checked ? <CheckSquare size={19} /> : <span className="empty-checkbox" />}
-          </button>
-        ) : e.favorite ? (
-          <Star size={14} className="favorite-mark" fill="currentColor" />
-        ) : null}
         <button
           className="icon-button more-button"
           aria-label={`Opções de ${e.name}`}

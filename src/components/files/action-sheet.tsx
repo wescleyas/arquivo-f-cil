@@ -2,7 +2,8 @@
 import { X } from "lucide-react";
 import { useFiles } from "./context";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
-import { sheetDescription, sheetTitles } from "./catalog";
+import { kindLabels, sheetDescription, sheetTitles } from "./catalog";
+import { bytes } from "./model";
 import { SheetPanel } from "./sheet-panels";
 
 export function ActionSheet() {
@@ -23,7 +24,14 @@ export function ActionSheet() {
                 ? sheetTitles[sheet.type]
                 : (activeEntry?.name ?? "Arquivo")}
             </DrawerTitle>
-            <DrawerDescription>{sheetDescription(sheet?.type)}</DrawerDescription>
+            <DrawerDescription>
+              {/* An item's menu says what the item is; the other panels, what they are for. */}
+              {sheet?.type === "menu" && activeEntry
+                ? activeEntry.kind === "folder"
+                  ? kindLabels.folder
+                  : `${kindLabels[activeEntry.kind]} · ${bytes(activeEntry.size)}`
+                : sheetDescription(sheet?.type)}
+            </DrawerDescription>
           </div>
           <button className="icon-button" aria-label="Fechar painel" onClick={closeSheet}>
             <X size={21} />

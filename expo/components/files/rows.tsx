@@ -5,6 +5,7 @@ import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { READABLE_WIDTH, readable } from "@/lib/layout";
 import type { symbolProps } from "@/lib/symbols";
+import { breakable } from "@/lib/files";
 import { hairline, space, useThemeColors } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -89,21 +90,22 @@ export type ItemProps = {
 /** One item as a line of a list. */
 export function ItemRow({ symbol, tint, title, preview, subtitle, meta, metaNote, trailing, label, selected, onPress, onLongPress, fit }: ItemProps) {
   return (
-    <View style={readable} className={cn("flex-row items-center pl-margin pr-stack", selected && "bg-primary/10")}>
+    <View style={readable} className={cn("flex-row items-center pl-item pr-stack", selected && "bg-primary/10")}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={selected === undefined ? undefined : { selected }}
         onPress={onPress}
         onLongPress={onLongPress}
-        className="flex-1 flex-row items-center gap-item py-stack active:opacity-60"
+        // A press lights the row itself, the way the phone's own lists answer a touch.
+        className={cn("flex-1 flex-row items-center gap-item rounded-control py-stack pl-stack pr-inline", selected ? "active:opacity-70" : "active:bg-secondary")}
         style={{ minHeight: fit ?? 64 }}
       >
         <IconTile symbol={symbol} tint={tint} preview={preview} />
         <View className="flex-1">
           {/* The whole name, on as many lines as it needs: a row grows instead of cutting it. */}
           <Text className="text-[16px] font-semibold leading-[21px] text-foreground">
-            {title}
+            {breakable(title)}
           </Text>
           {subtitle ? (
             <Text numberOfLines={1} className="text-[15px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -141,7 +143,7 @@ export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, lab
       onPress={onPress}
       onLongPress={onLongPress}
       style={{ width, height: fit, borderWidth: hairline, borderColor: selected ? colors.primary : colors.border }}
-      className={cn("overflow-hidden rounded-card active:opacity-70", selected ? "bg-primary/10" : "bg-card")}
+      className={cn("overflow-hidden rounded-card active:opacity-80", selected ? "bg-primary/10" : "bg-card")}
     >
       {/* Every tile leads with a wash of the item's hue: its icon on it, or its own picture edge to edge. */}
       <View
@@ -162,7 +164,7 @@ export function ItemTile({ symbol, tint, title, preview, subtitle, trailing, lab
           numberOfLines={fit ? 1 : undefined}
           className={cn("text-[15px] font-semibold leading-[20px] text-foreground", !fit && "min-h-[40px]")}
         >
-          {title}
+          {breakable(title)}
         </Text>
         {subtitle ? (
           <Text numberOfLines={1} className="mt-inline text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>

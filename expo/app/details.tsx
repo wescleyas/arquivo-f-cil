@@ -8,9 +8,9 @@ import { readable } from "@/lib/layout";
 import { useFolderStats } from "@/lib/use-folder-stats";
 import { useVolumes } from "@/lib/use-volumes";
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value, last }: { label: string; value: string; last?: boolean }) {
   return (
-    <View className="gap-inline border-b-hairline border-border py-item">
+    <View className={last ? "gap-inline py-item" : "gap-inline border-b-hairline border-border py-item"}>
       <Text className="text-[13px] font-semibold text-muted-foreground">{label}</Text>
       <Text selectable className="text-[17px] leading-[23px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
         {value}
@@ -44,7 +44,7 @@ export default function DetailsSheet() {
         {size ? <Fact label="Tamanho" value={size} /> : null}
         {isFolder && stats ? <Fact label="Conteúdo" value={countLabel(stats.items)} /> : null}
         {params.modified ? <Fact label="Modificado em" value={longDate(Number(params.modified))} /> : null}
-        <Fact label="Local" value={locationLabel(fromRoute(params.parentUri), phone ? rootUriOf(phone) : null)} />
+        <Fact last label="Local" value={locationLabel(fromRoute(params.parentUri), phone ? rootUriOf(phone) : null)} />
       </View>
     </ScrollView>
   );

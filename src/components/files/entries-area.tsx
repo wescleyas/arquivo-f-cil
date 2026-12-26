@@ -26,7 +26,7 @@ export function EntriesArea() {
   const searching = Boolean(query || filter);
   const copy = searching ? searchCopy : tabCopy[tab];
   return (
-    <div className={`entries-area ${view}`}>
+    <div className={`entries-area ${view}${selecting ? " selecting" : ""}`}>
       {folders.length > 0 && (
         <section className="file-section">
           <div className="section-heading">

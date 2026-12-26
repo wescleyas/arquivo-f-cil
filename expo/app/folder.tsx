@@ -374,7 +374,10 @@ export default function FolderScreen() {
           ) : state.status === "error" ? (
             <FolderError onRetry={retry} />
           ) : (
-            <FolderEmpty kind={source.query ? "search" : recent ? "recent" : gathered ? "gathered" : "folder"} />
+            <FolderEmpty
+              kind={source.query ? "search" : recent ? "recent" : gathered ? "gathered" : "folder"}
+              onCreate={spread ? undefined : () => router.push({ pathname: "/new-folder", params: { uri } })}
+            />
           )
         }
         renderItem={renderItem}

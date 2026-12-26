@@ -5,6 +5,7 @@ import type { ListRenderItem } from "react-native";
 import { Alert, FlatList, Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { EmptyNote } from "@/components/files/FolderStates";
 import { RowDivider, ItemRow } from "@/components/files/rows";
 import { AnchoredMenu } from "@/components/native/AnchoredMenu";
 import { HeaderActions } from "@/components/native/HeaderActions";
@@ -161,11 +162,7 @@ export default function TrashScreen() {
           ) : undefined
         }
         ListEmptyComponent={
-          <View style={readable} className="px-margin pt-group">
-            <Text className="text-[15px] leading-[21px] text-muted-foreground">
-              A lixeira está vazia. O que você excluir nas pastas vem para cá e pode ser restaurado.
-            </Text>
-          </View>
+          <EmptyNote symbol="trash" title="Lixeira vazia" line="O que você excluir nas pastas vem para cá e pode ser restaurado." />
         }
         renderItem={renderItem}
       />

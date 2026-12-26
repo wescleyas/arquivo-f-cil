@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, changedSince, countLabel, findingsToView, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
+  type Pending, breakable, changedSince, countLabel, findingsToView, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
   collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt,
   bestCopy, indexOfAddress, isLargeAndOld, isSetAside, leftoversIn, setAsideNames, spareCopies, withPins } from "./files";
 
@@ -457,5 +457,13 @@ describe("measuring a folder again after a change", () => {
   test("a change that names no address, or one no longer on record, measures everything again", () => {
     expect(changedSince([{ version: 1, where: null }], 0, 1, `${root}/Pictures`)).toBe(true);
     expect(changedSince(changes, 0, 3, `${root}/Pictures`)).toBe(true);
+  });
+});
+
+describe("names on more than one line", () => {
+  test("a long name may wrap after an underscore or an inner dot, never inside its extension", () => {
+    expect(breakable("IMG_20261223_184502.jpg")).toBe("IMG_\u200B20261223_\u200B184502.jpg");
+    expect(breakable("Jogo.apk.crdownload")).toBe("Jogo.\u200Bapk.crdownload");
+    expect(breakable("Receita de bolo.txt")).toBe("Receita de bolo.txt");
   });
 });

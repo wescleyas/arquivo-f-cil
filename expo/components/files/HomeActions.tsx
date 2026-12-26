@@ -25,11 +25,11 @@ export function HomeActions({ onSearch, onRecent, onTrash, onTools }: Props) {
           accessibilityRole="button"
           accessibilityLabel={action.hint}
           onPress={action.onPress}
-          className="min-h-[52px] flex-1 items-center justify-center rounded-control bg-card px-inline py-inline active:opacity-70"
+          className="min-h-[56px] flex-1 items-center justify-center gap-[2px] rounded-control bg-card px-inline py-inline active:bg-secondary"
           style={{ borderWidth: hairline, borderColor: colors.border, minWidth: 0 }}
         >
-          <SymbolView {...action.symbol} size={18} tintColor={colors.primary} />
-          <Text numberOfLines={1} className="text-[12px] font-semibold text-foreground">
+          <SymbolView {...action.symbol} size={20} tintColor={colors.primary} />
+          <Text numberOfLines={1} className="text-[13px] font-semibold text-foreground">
             {action.label}
           </Text>
         </Pressable>

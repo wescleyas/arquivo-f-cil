@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Chips, GroupHeader, REMOVE_BAR_HEIGHT, RemoveBar } from "@/components/files/CleanupParts";
 import { SelectMark } from "@/components/files/entry-parts";
-import { FolderLoading } from "@/components/files/FolderStates";
+import { EmptyNote, FolderLoading } from "@/components/files/FolderStates";
 import { ItemRow, RowDivider } from "@/components/files/rows";
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToastClearance } from "@/components/ui/Toast";
@@ -228,9 +228,7 @@ export default function CleanupScreen() {
               <FolderLoading />
             </View>
           ) : state.status === "ready" ? (
-            <View style={readable} className="px-margin pt-item">
-              <Text className="text-[15px] leading-[21px] text-muted-foreground">{emptyLines[tool.key]}</Text>
-            </View>
+            <EmptyNote symbol="sparkles" title="Nada para limpar" line={emptyLines[tool.key]} />
           ) : (
             <View style={readable} className="gap-item px-margin pt-group">
               <Text className="text-[22px] font-bold text-foreground">

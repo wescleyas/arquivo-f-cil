@@ -1,7 +1,10 @@
 // What a folder screen shows in place of its list: while reading, when reading failed and when it is empty.
+import { SymbolView } from "expo-symbols";
 import { Pressable, Text, View } from "react-native";
 
 import { readable } from "@/lib/layout";
+import { symbolProps } from "@/lib/symbols";
+import { useThemeColors } from "@/lib/theme";
 
 export function FolderLoading() {
   return (
@@ -45,19 +48,46 @@ export function FolderError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-const emptyLines = {
-  folder: "Esta pasta está vazia. Crie uma pasta pelo menu no alto ou traga arquivos de outro lugar.",
-  search: "Nada encontrado com esse nome aqui nem nas pastas de dentro.",
-  gathered: "Nenhum arquivo deste tipo foi encontrado no celular.",
-  recent: "Os últimos arquivos recebidos ou alterados no celular aparecem aqui.",
+type EmptyProps = {
+  symbol: Parameters<typeof symbolProps>[0];
+  title: string;
+  line: string;
+  /** The one thing that fills this place, when there is one. */
+  action?: { label: string; onPress: () => void };
 };
 
-export function FolderEmpty({ kind = "folder" }: { kind?: keyof typeof emptyLines }) {
+/** What a list shows when it has nothing to show: what this place is, said once, and the way to fill it. */
+export function EmptyNote({ symbol, title, line, action }: EmptyProps) {
+  const colors = useThemeColors();
   return (
-    <View style={readable} className="px-margin pt-group">
-      <Text className="text-[15px] leading-[21px] text-muted-foreground">
-        {emptyLines[kind]}
+    <View style={readable} className="items-center gap-stack px-group pt-pause">
+      <View className="mb-stack h-[72px] w-[72px] items-center justify-center rounded-card bg-secondary">
+        <SymbolView {...symbolProps(symbol)} size={32} tintColor={colors.mutedForeground} />
+      </View>
+      <Text accessibilityRole="header" className="text-center text-[20px] font-bold leading-[26px] text-foreground">
+        {title}
       </Text>
+      <Text className="text-center text-[15px] leading-[21px] text-muted-foreground">{line}</Text>
+      {action ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={action.onPress}
+          className="mt-item min-h-[50px] items-center justify-center rounded-full bg-primary px-margin active:opacity-80"
+        >
+          <Text className="text-[17px] font-semibold text-primary-foreground">{action.label}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
+}
+
+const empty = {
+  folder: { symbol: "folder", title: "Pasta vazia", line: "Crie uma pasta aqui ou traga arquivos de outro lugar." },
+  search: { symbol: "magnifyingglass", title: "Nada encontrado", line: "Nenhum nome parecido aqui nem nas pastas de dentro." },
+  gathered: { symbol: "tray", title: "Nada por aqui", line: "Nenhum arquivo deste tipo foi encontrado no celular." },
+  recent: { symbol: "clock", title: "Sem arquivos recentes", line: "Os últimos arquivos recebidos ou alterados no celular aparecem aqui." },
+} as const;
+
+export function FolderEmpty({ kind = "folder", onCreate }: { kind?: keyof typeof empty; onCreate?: () => void }) {
+  return <EmptyNote {...empty[kind]} action={kind === "folder" && onCreate ? { label: "Nova pasta", onPress: onCreate } : undefined} />;
 }

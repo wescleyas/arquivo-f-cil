@@ -294,6 +294,15 @@ export function formatBytes(size: number): string {
 }
 
 /** The time of day alone, for the line under a date: 18:04. */
+/**
+ * A name ready to be drawn on more than one line: a long name with no spaces is allowed to wrap after an underscore
+ * or a dot inside it, never in the middle of a word or of its extension.
+ */
+export function breakable(name: string): string {
+  const last = name.lastIndexOf(".");
+  return name.replace(/[_.]/g, (mark, at: number) => (at === last || at === name.length - 1 ? mark : `${mark}\u200B`));
+}
+
 export function shortTime(time: number): string {
   const date = new Date(time);
   const two = (value: number) => String(value).padStart(2, "0");

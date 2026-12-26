@@ -3,6 +3,8 @@ import { Search, LayoutGrid, List, ChevronDown, ArrowUpDown, X, Check } from "lu
 import { useFiles } from "./context";
 import { categories } from "./catalog";
 
+const fileCount = (n: number) => `${n} ${n === 1 ? "arquivo" : "arquivos"}`;
+
 export function SearchRow() {
   const { mobileSearch, openSheet, query, setView, updateSearch, view } = useFiles();
   return (
@@ -11,7 +13,7 @@ export function SearchRow() {
         <Search size={19} />
         <input
           aria-label="Buscar nos arquivos"
-          placeholder="Buscar nos seus arquivos…"
+          placeholder="Buscar arquivos…"
           value={query}
           onChange={(e) => updateSearch({ q: e.target.value })}
         />
@@ -90,7 +92,7 @@ export function Categories() {
           </span>
           <span className="category-label">
             <strong>{c.name}</strong>
-            <span>{counts.kinds[c.kind] ?? 0} arquivos</span>
+            <span>{fileCount(counts.kinds[c.kind] ?? 0)}</span>
           </span>
           {filter === c.kind && <Check size={15} />}
         </button>
