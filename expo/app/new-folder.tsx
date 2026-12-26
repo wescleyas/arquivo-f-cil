@@ -27,7 +27,7 @@ export default function NewFolderSheet() {
       return "Não foi possível criar a pasta aqui. O local pode estar protegido contra alterações.";
     }
     success();
-    foldersChanged();
+    foldersChanged([uri]);
     toast.show({ message: `Pasta ${name.trim()} criada` });
     router.back();
     return null;

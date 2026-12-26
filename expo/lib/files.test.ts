@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, findingsToView, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
+  type Pending, changedSince, countLabel, findingsToView, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
   collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt,
   bestCopy, indexOfAddress, isLargeAndOld, isSetAside, leftoversIn, setAsideNames, spareCopies, withPins } from "./files";
 
@@ -424,5 +424,38 @@ describe("looking at what a cleaning tool found", () => {
     expect(shown.map((entry) => entry.name)).toEqual(["Foto.jpg", "Filme.mp4"]);
     expect(shown[0]?.details?.()).toEqual({ size: 10, modified: 5 });
     expect(shown[0]?.preview).toBe("file:///a/Foto.jpg");
+  });
+});
+
+describe("measuring a folder again after a change", () => {
+  const root = "file:///storage/emulated/0";
+  const changes = [
+    { version: 1, where: [`${root}/Download/Boleto%20dezembro.pdf`] },
+    { version: 2, where: [`${root}/DCIM/Camera`] },
+  ];
+
+  test("a folder the change is inside, and every folder above it, is measured again", () => {
+    expect(changedSince(changes, 0, 2, `${root}/Download`)).toBe(true);
+    expect(changedSince(changes, 0, 2, root)).toBe(true);
+    expect(changedSince(changes, 1, 2, `${root}/DCIM`)).toBe(true);
+  });
+
+  test("a folder far from the change keeps its figures", () => {
+    expect(changedSince(changes, 0, 2, `${root}/Pictures`)).toBe(false);
+    expect(changedSince(changes, 1, 2, `${root}/Download`)).toBe(false);
+    expect(changedSince(changes, 2, 2, root)).toBe(false);
+  });
+
+  test("a folder inside what changed is measured again", () => {
+    expect(changedSince(changes, 1, 2, `${root}/DCIM/Camera/Viagem`)).toBe(true);
+  });
+
+  test("the same address spelled with or without codes is the same folder", () => {
+    expect(changedSince([{ version: 1, where: [`${root}/Meus arquivos/a.txt`] }], 0, 1, `${root}/Meus%20arquivos`)).toBe(true);
+  });
+
+  test("a change that names no address, or one no longer on record, measures everything again", () => {
+    expect(changedSince([{ version: 1, where: null }], 0, 1, `${root}/Pictures`)).toBe(true);
+    expect(changedSince(changes, 0, 3, `${root}/Pictures`)).toBe(true);
   });
 });

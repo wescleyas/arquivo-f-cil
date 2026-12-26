@@ -38,7 +38,7 @@ export default function RenameSheet() {
     // Something waiting to be pasted under its old name no longer exists there.
     if (pending?.items.some((item) => isAtOrUnder(item.uri, uri))) setPending(null);
     success();
-    foldersChanged();
+    foldersChanged([uri]);
     toast.show({ message: `Renomeado para ${name}` });
     router.back();
     return null;

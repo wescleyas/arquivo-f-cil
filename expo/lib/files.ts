@@ -447,6 +447,22 @@ export type PendingItem = { uri: string; name: string; isFolder: boolean };
 export type Pending = { mode: "copy" | "move"; items: PendingItem[] };
 
 /** Whether an address is the folder itself or something inside it. */
+/** A change the app made to the memory: the count it took and the addresses it touched, null when nobody said which. */
+export type Change = { version: number; where: string[] | null };
+
+/**
+ * Whether a folder measured when the count of changes was `since` may hold something else now: a change touched
+ * something inside it, or the folder itself or one above it, or the record no longer says what changed.
+ */
+export function changedSince(changes: Change[], since: number, now: number, folderUri: string): boolean {
+  if (since >= now) return false;
+  const later = changes.filter((change) => change.version > since);
+  // Every change since then must still be on record, each with its addresses.
+  if (later.length < now - since) return true;
+  const folder = plainAddress(folderUri);
+  return later.some((change) => change.where === null || change.where.some((uri) => isAtOrUnder(plainAddress(uri), folder) || isAtOrUnder(folder, plainAddress(uri))));
+}
+
 export const isAtOrUnder = (uri: string, folderUri: string) => uri === folderUri || uri.startsWith(`${folderUri}/`);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

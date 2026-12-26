@@ -29,6 +29,8 @@ type NativeVolumes = {
   // Missing in an installed app built before the trash was emptied at once.
   emptyTrash?(trash: string): Promise<boolean>;
   videoThumb?(path: string): Promise<string | null>;
+  // Missing in an installed app built before photos got small pictures of their own.
+  photoThumb?(path: string): Promise<string | null>;
   stopScans?(): number;
   findLarge?(root: string, minSize: number, limit: number, skip: string): Promise<Found>;
   findDuplicates?(root: string, skip: string, images: string[]): Promise<{ groups: CopiesFound[] }>;
@@ -191,6 +193,18 @@ export const thumbAvailable = native?.videoThumb != null;
 export async function videoThumbOf(path: string): Promise<string | null> {
   try {
     return (await native?.videoThumb?.(path)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this install makes and keeps the small pictures of photos itself. */
+export const photoThumbAvailable = native?.photoThumb != null;
+
+/** The address of a photo's small picture, made once and kept; null when none can be made. */
+export async function photoThumbOf(path: string): Promise<string | null> {
+  try {
+    return (await native?.photoThumb?.(path)) ?? null;
   } catch {
     return null;
   }

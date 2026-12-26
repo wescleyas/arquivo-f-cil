@@ -47,7 +47,7 @@ export function useExtract(entries: Entry[] | null) {
         toast.show({ message: failures[result] });
         return;
       }
-      foldersChanged();
+      foldersChanged([folderUri]);
       success();
       toast.show({
         message: `${result.files} ${result.files === 1 ? "arquivo extraído" : "arquivos extraídos"} na pasta ${result.folder}`,

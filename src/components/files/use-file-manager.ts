@@ -1,5 +1,5 @@
 // The state of the file manager and everything a person can do in it. The screens only read from here.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { toast } from "sonner";
 import { tabOf, type SheetType } from "./catalog";
 import { makeDemo } from "./demo";
@@ -8,12 +8,12 @@ import {
   breadcrumb,
   createEntry,
   descendants,
-  liveFiles,
   moveConflict,
   nameProblem,
   planCopies,
   restoreField,
   ROOT,
+  tally,
   trashEntries,
   validDestination,
   visibleEntries,
@@ -60,8 +60,20 @@ export function useFileManager(search: SearchState, updateSearch: (patch: Search
   const query = search.q ?? "";
   const filter = search.type ?? "";
   const sort = search.sort ?? "name";
-  const activeFolder = entries.find((e) => e.id === folder && !e.trashed);
-  const all = visibleEntries(entries, tab, folder, query, filter, sort);
+  // What the screen lists and counts is worked out again only when the items or the way of looking at them change,
+  // not on every letter typed in a panel or every item marked.
+  const activeFolder = useMemo(
+    () => entries.find((e) => e.id === folder && !e.trashed),
+    [entries, folder],
+  );
+  const all = useMemo(
+    () => visibleEntries(entries, tab, folder, query, filter, sort),
+    [entries, tab, folder, query, filter, sort],
+  );
+  const folders = useMemo(() => all.filter((e) => e.kind === "folder"), [all]);
+  const files = useMemo(() => all.filter((e) => e.kind !== "folder"), [all]);
+  const counts = useMemo(() => tally(entries), [entries]);
+  const crumbs = useMemo(() => breadcrumb(entries, activeFolder), [entries, activeFolder]);
   const activeEntry = entries.find((e) => e.id === sheet?.ids[0]);
 
   // Saved state is read after the first draw and written back on every change.
@@ -80,9 +92,12 @@ export function useFileManager(search: SearchState, updateSearch: (patch: Search
     if (ready && !saveState({ entries, view, dark, demo, history }))
       toast.error("Não foi possível salvar. Verifique o espaço disponível no navegador.");
   }, [entries, view, dark, demo, history, ready]);
+  // The theme chosen before is already on the page when it opens; it is only changed once the saved choice is known.
   useEffect(() => {
+    if (!ready) return;
     document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
+    document.documentElement.removeAttribute("data-restoring");
+  }, [dark, ready]);
   // A search is remembered once the person stops typing.
   useEffect(() => {
     if (!query.trim()) return;
@@ -176,6 +191,25 @@ export function useFileManager(search: SearchState, updateSearch: (patch: Search
       setPreview(e);
     }
   }
+  // What an item's card calls, as functions that stay the same from one drawing to the next: a card is drawn again
+  // only when the item itself changes, however many items the folder holds.
+  const latest = useRef({ enter, gestures, openSheet, toggleSelected });
+  latest.current = { enter, gestures, openSheet, toggleSelected };
+  const cardActions = useMemo(
+    () => ({
+      enter: (e: Entry) => latest.current.enter(e),
+      toggleSelected: (id: string) => latest.current.toggleSelected(id),
+      openMenu: (e: Entry) => {
+        latest.current.gestures.cancel();
+        latest.current.openSheet("menu", [e.id]);
+      },
+      pointerDown: (ev: PointerEvent, e: Entry) => latest.current.gestures.pointerDown(ev, e),
+      pointerMove: (ev: PointerEvent) => latest.current.gestures.pointerMove(ev),
+      pointerUp: (ev: PointerEvent, e: Entry) => latest.current.gestures.pointerUp(ev, e),
+      cancel: () => latest.current.gestures.cancel(),
+    }),
+    [],
+  );
   /** Creates the folder or saves the new name typed in the bottom panel. */
   function submitName(event: FormEvent) {
     event.preventDefault();
@@ -344,13 +378,14 @@ export function useFileManager(search: SearchState, updateSearch: (patch: Search
     activeFolder,
     activeEntry,
     all,
-    folders: all.filter((e) => e.kind === "folder"),
-    files: all.filter((e) => e.kind !== "folder"),
+    folders,
+    files,
     isHome: tab === "files" && folder === ROOT && !query && !filter,
-    fileCount: liveFiles(entries).length,
-    total: liveFiles(entries).reduce((s, e) => s + e.size, 0),
-    crumbs: breadcrumb(entries, activeFolder),
-    gestures,
+    counts,
+    fileCount: counts.files,
+    total: counts.size,
+    crumbs,
+    cardActions,
     updateSearch,
     setView,
     setDark,

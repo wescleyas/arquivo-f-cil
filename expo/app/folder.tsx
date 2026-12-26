@@ -241,7 +241,7 @@ export default function FolderScreen() {
       });
     } finally {
       setBusy(false);
-      foldersChanged();
+      foldersChanged([uri, ...pending.items.map((item) => item.uri)]);
     }
   }, [busy, entries, name, pending, toast, uri]);
 

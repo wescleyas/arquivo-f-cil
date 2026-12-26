@@ -13,7 +13,7 @@ import { tabs } from "./catalog";
 import { DemoButton, ThemeToggle } from "./controls";
 
 export function Sidebar() {
-  const { busy, changeTab, entries, openLocalFolder, openSheet, tab, toggleDemo } = useFiles();
+  const { busy, changeTab, counts, openLocalFolder, openSheet, tab, toggleDemo } = useFiles();
   return (
     <aside className="sidebar">
       <button className="brand" onClick={() => changeTab("files")} aria-label="Folio — início">
@@ -35,11 +35,7 @@ export function Sidebar() {
           >
             <t.icon size={20} />
             <span>{t.name}</span>
-            {t.id === "favorites" && (
-              <span className="nav-count">
-                {entries.filter((e) => e.favorite && !e.trashed).length}
-              </span>
-            )}
+            {t.id === "favorites" && <span className="nav-count">{counts.favorites}</span>}
           </button>
         ))}
       </nav>

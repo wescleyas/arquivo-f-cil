@@ -75,7 +75,7 @@ export function SearchHistory() {
 }
 
 export function Categories() {
-  const { entries, filter, tab, updateSearch } = useFiles();
+  const { counts, filter, tab, updateSearch } = useFiles();
   if (tab === "trash") return null;
   return (
     <section className="categories" aria-label="Filtrar por tipo">
@@ -90,7 +90,7 @@ export function Categories() {
           </span>
           <span className="category-label">
             <strong>{c.name}</strong>
-            <span>{entries.filter((e) => e.kind === c.kind && !e.trashed).length} arquivos</span>
+            <span>{counts.kinds[c.kind] ?? 0} arquivos</span>
           </span>
           {filter === c.kind && <Check size={15} />}
         </button>

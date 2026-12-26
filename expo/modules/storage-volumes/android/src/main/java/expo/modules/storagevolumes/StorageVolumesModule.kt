@@ -91,6 +91,10 @@ private const val KNOWN_VERSION = 1
 /** What the folder of a trash being emptied is called while its contents are deleted. */
 private const val LEAVING = "-apagando-"
 
+// A photo up to this size is drawn from itself; a bigger one gets a small picture this many pixels wide at most.
+private const val SMALL_PHOTO = 200L * 1024L
+private const val PHOTO_THUMB = 480
+
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
  * the app browse that memory by path, turns a path into an address another app may open, lists and measures
@@ -114,10 +118,10 @@ class StorageVolumesModule : Module() {
   // A trash being emptied is deleted here, after the screen already has its answer.
   private val erasing: ExecutorService = Executors.newSingleThreadExecutor()
 
-  // The small pictures of videos are made two at a time, the last one asked for first: what is on screen now
-  // comes before what was scrolled past.
+  // The small pictures of photos and videos are made two at a time, the last one asked for first: what is on
+  // screen now comes before what was scrolled past.
   private val thumbLock = Any()
-  private val thumbWaiting = ArrayDeque<Pair<String, Promise>>()
+  private val thumbWaiting = ArrayDeque<Triple<String, Boolean, Promise>>()
   private var thumbWorkers = 0
 
   private fun answer(executor: ExecutorService, promise: Promise, work: () -> Any?) {
@@ -188,7 +192,11 @@ class StorageVolumesModule : Module() {
     }
 
     AsyncFunction("videoThumb") { path: String, promise: Promise ->
-      requestThumb(path, promise)
+      requestThumb(path, true, promise)
+    }
+
+    AsyncFunction("photoThumb") { path: String, promise: Promise ->
+      requestThumb(path, false, promise)
     }
 
     Function("stopScans") {
@@ -555,14 +563,14 @@ class StorageVolumesModule : Module() {
     return target.path
   }
 
-  private fun requestThumb(path: String, promise: Promise) {
+  private fun requestThumb(path: String, video: Boolean, promise: Promise) {
     var dropped: Promise? = null
     var start = false
     synchronized(thumbLock) {
-      thumbWaiting.addLast(Pair(path, promise))
+      thumbWaiting.addLast(Triple(path, video, promise))
       // What was asked for long ago and never reached is let go: its row asks again if it is still on screen.
       if (thumbWaiting.size > 120) {
-        dropped = thumbWaiting.removeFirst().second
+        dropped = thumbWaiting.removeFirst().third
       }
       if (thumbWorkers < 2) {
         thumbWorkers += 1
@@ -577,7 +585,7 @@ class StorageVolumesModule : Module() {
 
   private fun drainThumbs() {
     while (true) {
-      var next: Pair<String, Promise>? = null
+      var next: Triple<String, Boolean, Promise>? = null
       synchronized(thumbLock) {
         next = thumbWaiting.removeLastOrNull()
         if (next == null) {
@@ -586,20 +594,24 @@ class StorageVolumesModule : Module() {
       }
       val job = next ?: return
       try {
-        job.second.resolve(videoThumb(job.first))
+        job.third.resolve(smallPicture(job.first, job.second))
       } catch (error: Throwable) {
-        job.second.resolve(null)
+        job.third.resolve(null)
       }
     }
   }
 
   /**
-   * The address of a small picture of a video, made once and kept in the app's own cache, so a folder full of
-   * videos is drawn from small files instead of opening every video again. Null when no picture can be made.
+   * The address of a small picture of a photo or a video, made once and kept in the app's own cache, so a folder
+   * full of them is drawn from small files instead of opening every photo and video again. A photo that is
+   * already small is its own picture. Null when no picture can be made.
    */
-  private fun videoThumb(path: String): String? {
+  private fun smallPicture(path: String, video: Boolean): String? {
     val context = appContext.reactContext ?: return null
     val file = File(path)
+    if (!video && file.length() <= SMALL_PHOTO) {
+      return Uri.fromFile(file).toString()
+    }
     val folder = File(context.cacheDir, "miniaturas")
     folder.mkdirs()
     val name = hex(MessageDigest.getInstance("SHA-1").digest("$path|${file.length()}|${file.lastModified()}".toByteArray())) + ".jpg"
@@ -610,7 +622,11 @@ class StorageVolumesModule : Module() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
       return null
     }
-    val picture = ThumbnailUtils.createVideoThumbnail(file, Size(320, 320), null)
+    val picture = if (video) {
+      ThumbnailUtils.createVideoThumbnail(file, Size(320, 320), null)
+    } else {
+      ThumbnailUtils.createImageThumbnail(file, Size(PHOTO_THUMB, PHOTO_THUMB), null)
+    }
     val draft = File(folder, "$name.parte")
     try {
       FileOutputStream(draft).use { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }

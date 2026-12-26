@@ -30,7 +30,8 @@ export function useRemove(after?: (done: Item[]) => void) {
           unavailable = error instanceof Error && error.message === "unavailable";
         }
         after?.(done);
-        foldersChanged();
+        const where = done.map((entry) => entry.uri);
+        foldersChanged(where);
         if (done.length === 0) {
           toast.show({
             message: unavailable
@@ -62,7 +63,7 @@ export function useRemove(after?: (done: Item[]) => void) {
                           // It stays in the trash, where it can still be restored.
                         }
                       }
-                      foldersChanged();
+                      foldersChanged(where);
                     })();
                   },
                 }

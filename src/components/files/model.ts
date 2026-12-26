@@ -195,6 +195,31 @@ export function isTextFile(entry: Entry): boolean {
       textExtensions.includes(entry.name.split(".").pop()?.toLowerCase() ?? ""))
   );
 }
+/** The figures every part of the screen shows about the items, counted in one pass over them. */
+export type Tally = {
+  /** How many live items each folder holds directly, by the folder's id. */
+  children: Map<string, number>;
+  /** How many live items there are of each kind. */
+  kinds: Partial<Record<Kind, number>>;
+  favorites: number;
+  files: number;
+  /** The size of every live file, added up. */
+  size: number;
+};
+export function tally(entries: Entry[]): Tally {
+  const result: Tally = { children: new Map(), kinds: {}, favorites: 0, files: 0, size: 0 };
+  for (const e of entries) {
+    if (e.trashed) continue;
+    result.children.set(e.parent, (result.children.get(e.parent) ?? 0) + 1);
+    result.kinds[e.kind] = (result.kinds[e.kind] ?? 0) + 1;
+    if (e.favorite) result.favorites += 1;
+    if (e.kind !== "folder") {
+      result.files += 1;
+      result.size += e.size;
+    }
+  }
+  return result;
+}
 export const liveFiles = (entries: Entry[]) =>
   entries.filter((e) => e.kind !== "folder" && !e.trashed);
 export const parentName = (entries: Entry[], entry: Entry) =>

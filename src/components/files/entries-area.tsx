@@ -1,12 +1,28 @@
 // The folders and files of the open tab, or what to say when there are none.
+import { useMemo } from "react";
 import { FolderOpen, Plus, Upload, CheckSquare } from "lucide-react";
 import { useFiles } from "./context";
 import { searchCopy, tabCopy } from "./catalog";
 import { EntryCard } from "./entry-card";
 
 export function EntriesArea() {
-  const { all, files, filter, folders, input, openSheet, query, selected, setSelected, tab, view } =
-    useFiles();
+  const {
+    all,
+    cardActions,
+    counts,
+    files,
+    filter,
+    folders,
+    input,
+    openSheet,
+    query,
+    selected,
+    setSelected,
+    tab,
+    view,
+  } = useFiles();
+  const chosen = useMemo(() => new Set(selected), [selected]);
+  const selecting = selected.length > 0;
   const searching = Boolean(query || filter);
   const copy = searching ? searchCopy : tabCopy[tab];
   return (
@@ -23,7 +39,14 @@ export function EntriesArea() {
           </div>
           <div className="folder-grid">
             {folders.map((e) => (
-              <EntryCard key={e.id} entry={e} />
+              <EntryCard
+                key={e.id}
+                entry={e}
+                checked={chosen.has(e.id)}
+                selecting={selecting}
+                count={counts.children.get(e.id) ?? 0}
+                actions={cardActions}
+              />
             ))}
           </div>
         </section>
@@ -60,7 +83,14 @@ export function EntriesArea() {
           )}
           <div className="file-grid">
             {files.map((e) => (
-              <EntryCard key={e.id} entry={e} />
+              <EntryCard
+                key={e.id}
+                entry={e}
+                checked={chosen.has(e.id)}
+                selecting={selecting}
+                count={0}
+                actions={cardActions}
+              />
             ))}
           </div>
         </section>

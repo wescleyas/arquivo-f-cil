@@ -1,14 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { z } from "zod";
 import FileManager from "@/components/files/file-manager";
+import type { SearchState } from "@/components/files/use-file-manager";
+
+const searchKeys = ["tab", "folder", "q", "type", "sort"] as const;
 export const Route = createFileRoute("/")({
-  validateSearch: z.object({
-    tab: z.string().optional(),
-    folder: z.string().optional(),
-    q: z.string().optional(),
-    type: z.string().optional(),
-    sort: z.string().optional(),
-  }),
+  validateSearch: (search: Record<string, unknown>): SearchState => {
+    const result: SearchState = {};
+    for (const key of searchKeys) {
+      const value = search[key];
+      if (typeof value === "string") result[key] = value;
+      else if (typeof value === "number") result[key] = String(value);
+    }
+    return result;
+  },
   head: () => ({
     meta: [
       { title: "Folio — Seus arquivos, em ordem" },
@@ -35,7 +39,9 @@ function Index() {
     <FileManager
       search={search}
       updateSearch={(patch) => {
-        void navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }) });
+        // Typing in the search box changes the address without adding a step to the browser's Back for each letter.
+        const typing = Object.keys(patch).every((key) => key === "q");
+        void navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }), replace: typing });
       }}
     />
   );

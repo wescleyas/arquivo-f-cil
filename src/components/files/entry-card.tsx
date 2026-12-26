@@ -1,15 +1,42 @@
 // One folder or file, as a card in the grid or a row in the list.
+import { memo } from "react";
 import { Folder, Star, MoreHorizontal, CheckSquare } from "lucide-react";
-import { useFiles } from "./context";
 import { formatDate, kindIcons } from "./catalog";
 import { demoImage } from "./demo";
 import { bytes, type Entry } from "./model";
 
-export function EntryCard({ entry: e }: { entry: Entry }) {
-  const { enter, entries, gestures, openSheet, selected, toggleSelected } = useFiles();
+import type { FileManagerState } from "./use-file-manager";
+
+// The picture of a demo image, written once for each one instead of on every drawing.
+const demoPictures = new Map<string, string>();
+function demoPicture(e: Entry): string {
+  let picture = demoPictures.get(e.id);
+  if (!picture) {
+    picture = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(demoImage(e))}`;
+    demoPictures.set(e.id, picture);
+  }
+  return picture;
+}
+
+type Props = {
+  entry: Entry;
+  /** Whether this item is marked, and whether items are being marked at all. */
+  checked: boolean;
+  selecting: boolean;
+  /** How many items a folder holds. */
+  count: number;
+  actions: FileManagerState["cardActions"];
+};
+
+/** Drawn again only when something about the item itself changes. */
+export const EntryCard = memo(function EntryCard({
+  entry: e,
+  checked,
+  selecting,
+  count,
+  actions,
+}: Props) {
   const Icon = kindIcons[e.kind];
-  const checked = selected.includes(e.id);
-  const count = entries.filter((x) => x.parent === e.id && !x.trashed).length;
   return (
     <article
       className={`entry ${e.kind === "folder" ? "folder-entry" : "file-entry"} ${checked ? "selected" : ""}`}
@@ -18,15 +45,14 @@ export function EntryCard({ entry: e }: { entry: Entry }) {
       <button
         className="entry-open"
         aria-label={`Abrir ${e.name}`}
-        onClick={() => enter(e)}
-        onPointerDown={(ev) => gestures.pointerDown(ev, e)}
-        onPointerMove={gestures.pointerMove}
-        onPointerUp={(ev) => gestures.pointerUp(ev, e)}
-        onPointerCancel={gestures.cancel}
+        onClick={() => actions.enter(e)}
+        onPointerDown={(ev) => actions.pointerDown(ev, e)}
+        onPointerMove={actions.pointerMove}
+        onPointerUp={(ev) => actions.pointerUp(ev, e)}
+        onPointerCancel={actions.cancel}
         onContextMenu={(ev) => {
           ev.preventDefault();
-          gestures.cancel();
-          openSheet("menu", [e.id]);
+          actions.openMenu(e);
         }}
       >
         {e.kind === "folder" ? (
@@ -36,10 +62,7 @@ export function EntryCard({ entry: e }: { entry: Entry }) {
         ) : (
           <span className={`file-art art-${e.kind}`}>
             {e.kind === "image" && e.demo ? (
-              <img
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(demoImage(e))}`}
-                alt=""
-              />
+              <img src={demoPicture(e)} alt="" decoding="async" />
             ) : e.kind === "doc" ? (
               <span className="paper-art">
                 <span className="paper-heading">{e.name.replace(/\.[^.]+$/, "")}</span>
@@ -68,12 +91,12 @@ export function EntryCard({ entry: e }: { entry: Entry }) {
         </span>
       </button>
       <div className="entry-tools">
-        {selected.length > 0 ? (
+        {selecting ? (
           <button
             className="icon-button check-button"
             aria-label={`Selecionar ${e.name}`}
             aria-pressed={checked}
-            onClick={() => toggleSelected(e.id)}
+            onClick={() => actions.toggleSelected(e.id)}
           >
             {checked ? <CheckSquare size={19} /> : <span className="empty-checkbox" />}
           </button>
@@ -83,11 +106,11 @@ export function EntryCard({ entry: e }: { entry: Entry }) {
         <button
           className="icon-button more-button"
           aria-label={`Opções de ${e.name}`}
-          onClick={() => openSheet("menu", [e.id])}
+          onClick={() => actions.openMenu(e)}
         >
           <MoreHorizontal size={20} />
         </button>
       </div>
     </article>
   );
-}
+});

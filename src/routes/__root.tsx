@@ -13,6 +13,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
+const restoreScript = `try{var s=JSON.parse(localStorage.getItem("folio-state-v1")||"null");if(s&&Array.isArray(s.entries)){var d=document.documentElement;if(s.dark)d.classList.add("dark");d.setAttribute("data-restoring","")}}catch(e){}`;
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -110,9 +112,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..700&family=Manrope:wght@400..800&display=swap",
       },
     ],
+    // Runs before the page is drawn: the theme chosen last time is there from the first frame, and what the saved
+    // items would replace waits out of sight instead of flashing the example files first.
+    scripts: [{ children: restoreScript }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
@@ -122,7 +127,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

@@ -32,13 +32,31 @@ export function saveState(state: SavedState): boolean {
     return false;
   }
 }
+// The contents store is opened once and kept: importing a folder writes hundreds of files, and opening it again
+// for each one was most of the wait.
+let opened: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  opened ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DATABASE, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const database = req.result;
+      // A store the browser closes, or another tab needs to upgrade, is opened again on the next use.
+      database.onclose = () => {
+        opened = null;
+      };
+      database.onversionchange = () => {
+        database.close();
+        opened = null;
+      };
+      resolve(database);
+    };
     req.onerror = () => reject(req.error);
+  }).catch((error: unknown) => {
+    opened = null;
+    throw error;
   });
+  return opened;
 }
 /** Runs one request on the contents store and answers once its transaction has finished. */
 async function inStore<T>(
@@ -46,17 +64,13 @@ async function inStore<T>(
   run: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const database = await open();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = database.transaction(STORE, mode);
-      const req = run(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    database.close();
-  }
+  return new Promise<T>((resolve, reject) => {
+    const tx = database.transaction(STORE, mode);
+    const req = run(tx.objectStore(STORE));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
 }
 export async function putBlob(id: string, blob: Blob): Promise<void> {
   await inStore("readwrite", (store) => store.put(blob, id));

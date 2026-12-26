@@ -7,6 +7,7 @@ import {
   moveConflict,
   nameProblem,
   planCopies,
+  tally,
   trashEntries,
   validDestination,
   visibleEntries,
@@ -86,5 +87,19 @@ describe("Regras do gerenciador", () => {
     entries.push({ ...entries[0]!, id: "child", name: "2027", parent: "projects" });
     const open = entries.find((e) => e.id === "child");
     expect(breadcrumb(entries, open).map((e) => e.name)).toEqual(["Projetos", "2027"]);
+  });
+  it("conta os itens de cada pasta, de cada tipo e os favoritos sem contar a lixeira", () => {
+    const entries = trashEntries(makeDemo(), ["f5"], true);
+    const counts = tally(entries);
+    // Projetos só tinha o Briefing criativo, agora na lixeira; Fotografias tem uma imagem.
+    expect(counts.children.get("projects")).toBeUndefined();
+    expect(counts.children.get("photos")).toBe(1);
+    expect(counts.children.get("root")).toBe(8);
+    expect(counts.kinds.image).toBe(3);
+    expect(counts.kinds.doc).toBe(4);
+    expect(counts.kinds.folder).toBe(4);
+    expect(counts.favorites).toBe(4);
+    expect(counts.files).toBe(7);
+    expect(counts.size).toBe(2048000 + 2048 + 1580000 + 4096 + 1024 + 3450000 + 3072);
   });
 });

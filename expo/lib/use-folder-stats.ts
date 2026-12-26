@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { folderStats, gatheredStats } from "./device-files";
 import type { Collection, FolderStats } from "./files";
 import { useListing } from "./listing";
-import { useFoldersVersion } from "./pending";
+import { folderChangedSince, useFoldersVersion } from "./pending";
 
 const known = new Map<string, FolderStats>();
 const KNOWN_FOLDERS = 1500;
@@ -56,9 +56,10 @@ function save() {
 
 /**
  * Figures kept under a key: undefined while they are measured for the first time, null when they cannot be.
- * Measured again whenever the app changes a folder; `kept` figures also survive the app closing.
+ * Measured again whenever the app changes something in or around `scope`, or anything at all when there is no
+ * `scope`; `kept` figures also survive the app closing.
  */
-function useMeasured(key: string | null, kept: boolean, measure: () => Promise<FolderStats | null>): FolderStats | null | undefined {
+function useMeasured(key: string | null, kept: boolean, scope: string | null, measure: () => Promise<FolderStats | null>): FolderStats | null | undefined {
   const version = useFoldersVersion();
   const [state, setState] = useState<{ key: string | null; stats: FolderStats | null | undefined }>({ key, stats: undefined });
   const [, redraw] = useState(0);
@@ -72,7 +73,11 @@ function useMeasured(key: string | null, kept: boolean, measure: () => Promise<F
       .then(() => {
         // The figures kept from the last visit show while the folder is measured again.
         if (live && known.has(key)) redraw((value) => value + 1);
-        if (measuredAt.get(key) === version && known.has(key)) return known.get(key);
+        const at = measuredAt.get(key);
+        if (at !== undefined && known.has(key) && (scope ? !folderChangedSince(at, scope) : at === version)) {
+          measuredAt.set(key, version);
+          return known.get(key);
+        }
         return run.current().then((stats) => {
           if (stats) {
             if (known.size >= KNOWN_FOLDERS) {
@@ -95,7 +100,7 @@ function useMeasured(key: string | null, kept: boolean, measure: () => Promise<F
     return () => {
       live = false;
     };
-  }, [key, kept, version]);
+  }, [key, kept, scope, version]);
 
   if (!key) return null;
   return state.key === key && state.stats !== undefined ? state.stats : known.get(key);
@@ -109,12 +114,12 @@ export function useFolderStats(uri: string | null, deep = false): FolderStats | 
   const { hidden } = useListing();
   // With the hidden items showing a folder counts them too, so its figures are kept apart.
   const key = uri ? `${deep ? "deep" : "items"}${hidden ? "+" : ""}:${uri}` : null;
-  return useMeasured(key, deep, () => (uri ? folderStats(uri, deep, hidden) : Promise.resolve(null)));
+  return useMeasured(key, deep, uri, () => (uri ? folderStats(uri, deep, hidden) : Promise.resolve(null)));
 }
 
 /** The space a gathering's files take and how many they are, wherever in the memory they sit. */
 export function useGatheredStats(collection: Collection | null): FolderStats | null | undefined {
   const { hidden } = useListing();
   const key = collection ? `gathered${hidden ? "+" : ""}:${collection.key}` : null;
-  return useMeasured(key, true, () => (collection ? gatheredStats(collection, hidden) : Promise.resolve(null)));
+  return useMeasured(key, true, null, () => (collection ? gatheredStats(collection, hidden) : Promise.resolve(null)));
 }

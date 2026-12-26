@@ -1932,3 +1932,10 @@ h1 {
     scroll-behavior: auto !important;
   }
 }
+
+/* Until the items saved in this browser are read, what they would replace stays out of sight. */
+html[data-restoring] .entries-area,
+html[data-restoring] .categories,
+html[data-restoring] .space-card {
+  visibility: hidden;
+}
