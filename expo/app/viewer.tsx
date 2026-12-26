@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import type { ListRenderItem } from "react-native";
 import { FlatList, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,9 +9,9 @@ import { VIEWER_ACTIONS_HEIGHT, ViewerActions, ViewerBar } from "@/components/vi
 import { VideoPage } from "@/components/viewer/VideoPage";
 import { ZoomImage } from "@/components/viewer/ZoomImage";
 import { useToast } from "@/components/ui/Toast";
-import { openFile, type OpenResult } from "@/lib/device-files";
+import { fromRoute, openFile, type OpenResult } from "@/lib/device-files";
 import { detailsRoute } from "@/lib/details-route";
-import { followIndex, kindOf, mediaOf, parentOf, viewerPosition, type Entry, type Pending, type Source } from "@/lib/files";
+import { followIndex, indexOfAddress, kindOf, mediaOf, parentOf, viewerPosition, type Entry, type Pending, type Source } from "@/lib/files";
 import { tick } from "@/lib/haptics";
 import { setPending } from "@/lib/pending";
 import { viewerColors } from "@/lib/theme";
@@ -31,7 +31,8 @@ export default function ViewerScreen() {
   const toast = useToast();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const folder = params.folder ?? "";
+  const folder = fromRoute(params.folder);
+  const tapped = fromRoute(params.uri);
   const list = useRef<FlatList<Entry>>(null);
   // The same list the person was looking at: a folder, a gathering or the results of a search.
   const source = useMemo<Source>(
@@ -40,7 +41,8 @@ export default function ViewerScreen() {
   );
   const { entries, state } = useFolderEntries(source);
   const media = useMemo(() => mediaOf(entries), [entries]);
-  const first = Math.max(0, media.findIndex((entry) => entry.uri === params.uri));
+  // The file that was tapped, however its address was spelled on the way here.
+  const first = useMemo(() => Math.max(0, indexOfAddress(media.map((entry) => entry.uri), tapped)), [media, tapped]);
   const [index, setIndex] = useState<number | null>(null);
   const [bar, setBar] = useState(true);
   const [zoomed, setZoomed] = useState(false);
@@ -71,10 +73,35 @@ export default function ViewerScreen() {
   // A video keeps the strip: its own controls answer the taps.
   const showBar = bar || !current || kindOf(current.name) === "video";
   const toggleBar = useCallback(() => setBar((shown) => !shown), []);
-  const settle = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => setIndex(Math.round(event.nativeEvent.contentOffset.x / width)),
-    [width],
-  );
+
+  // The file the actions apply to is always the one the list really shows, never the one it was asked to show.
+  const seen = useRef<number | null>(null);
+  const settle = useRef(({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
+    const position = viewableItems[0]?.index;
+    if (position == null) return;
+    seen.current = position;
+    setIndex(position);
+  }).current;
+  const viewability = useRef({ itemVisiblePercentThreshold: 60 }).current;
+
+  // Some phones open the list on its first file whatever it is told: it is put on the tapped file until it is
+  // there, or until the person starts swiping.
+  const placed = useRef(false);
+  const ready = media.length > 0;
+  useEffect(() => {
+    if (!ready || placed.current) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (placed.current || seen.current === first || tries > 15) {
+        placed.current = true;
+        clearInterval(timer);
+        return;
+      }
+      list.current?.scrollToOffset({ offset: first * width, animated: false });
+    }, 60);
+    return () => clearInterval(timer);
+  }, [first, ready, width]);
 
   const renderItem = useCallback<ListRenderItem<Entry>>(
     ({ item, index: position }) =>
@@ -140,8 +167,11 @@ export default function ViewerScreen() {
           initialNumToRender={1}
           maxToRenderPerBatch={2}
           windowSize={3}
-          onScroll={settle}
-          scrollEventThrottle={32}
+          onViewableItemsChanged={settle}
+          viewabilityConfig={viewability}
+          onScrollBeginDrag={() => {
+            placed.current = true;
+          }}
           renderItem={renderItem}
         />
       ) : state.status === "loading" ? null : (

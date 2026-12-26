@@ -15,7 +15,8 @@ import {
   toggleSelected,
   usedShare,
   type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces,
-  collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt } from "./files";
+  collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt,
+  bestCopy, indexOfAddress, isLargeAndOld, isSetAside, leftoversIn, setAsideNames, spareCopies, withPins } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -331,5 +332,81 @@ describe("pedidos do prompt-18", () => {
     };
     expect(pasteProblem(pending, "x://b", [])).not.toBeNull();
     expect(pasteProblem(pending, "x://c", [])).toBeNull();
+  });
+});
+
+describe("pedidos do prompt-19", () => {
+  const root = "file:///storage/emulated/0";
+
+  test("toda pasta mostra o espaço ocupado e a quantidade de itens; a vazia diz que está vazia", () => {
+    expect(statsLabel({ items: 56, size: 5.6 * 1024 * 1024 })).toBe("5,6 MB (56)");
+    expect(statsLabel({ items: 0, size: 0 })).toBe("Vazia");
+  });
+
+  test("dentro de Imagens a pasta WhatsApp fica de fora; nas outras pastas, não", () => {
+    const names = setAsideNames(`${root}/Pictures`, root);
+    expect(isSetAside("WhatsApp", names)).toBe(true);
+    expect(isSetAside("Viagem", names)).toBe(false);
+    expect(setAsideNames(`${root}/Download`, root)).toEqual([]);
+  });
+
+  test("em Vídeos a Câmera fica entre as pastas, em ordem alfabética, antes dos arquivos", () => {
+    const pins = pinnedCollections(`${root}/Movies`, root);
+    const rows = withPins(
+      [
+        { name: "Instagram", isFolder: true },
+        { name: "Aniversário.mp4", isFolder: false },
+      ],
+      pins,
+    );
+    expect(rows.map((row) => ("roots" in row ? row.label : row.name))).toEqual(["Câmera", "Instagram", "Aniversário.mp4"]);
+  });
+
+  test("o visualizador abre no arquivo tocado, mesmo quando o endereço chega escrito de outro jeito", () => {
+    const uris = [`${root}/Pictures/A.jpg`, `${root}/Pictures/Foto%20da%20praia.jpg`, `${root}/Pictures/Z.jpg`];
+    expect(indexOfAddress(uris, `${root}/Pictures/Foto da praia.jpg`)).toBe(1);
+    expect(indexOfAddress(uris, `${root}/Pictures/Z.jpg`)).toBe(2);
+    expect(indexOfAddress(uris, `${root}/Pictures/Outra.jpg`)).toBe(-1);
+  });
+
+  test("entre cópias iguais fica a mais antiga; entre fotos parecidas, a de maior resolução", () => {
+    const file = (name: string, size: number, modified: number, pixels?: number) => ({ uri: `${root}/${name}`, name, isFolder: false, size, modified, pixels });
+    const exact = { similar: false, items: [file("Boleto (1).pdf", 96, 200), file("Boleto.pdf", 96, 100)] };
+    expect(exact.items[bestCopy(exact)]?.name).toBe("Boleto.pdf");
+    expect(spareCopies(exact).map((item) => item.name)).toEqual(["Boleto (1).pdf"]);
+    const alike = { similar: true, items: [file("a.jpg", 900, 100, 2_000_000), file("b.jpg", 800, 200, 12_000_000), file("c.jpg", 950, 300, 2_000_000)] };
+    expect(alike.items[bestCopy(alike)]?.name).toBe("b.jpg");
+    expect(spareCopies(alike).map((item) => item.name)).toEqual(["a.jpg", "c.jpg"]);
+  });
+
+  test("arquivos grandes e antigos: maior que 100 MB ou 500 MB, e sem alteração há tanto tempo", () => {
+    const MB = 1024 * 1024;
+    const now = 1_800_000_000_000;
+    const day = 86_400_000;
+    expect(isLargeAndOld({ size: 120 * MB, modified: now }, 100 * MB, 0, now)).toBe(true);
+    expect(isLargeAndOld({ size: 120 * MB, modified: now }, 500 * MB, 0, now)).toBe(false);
+    expect(isLargeAndOld({ size: 600 * MB, modified: now - 200 * day }, 500 * MB, 180, now)).toBe(true);
+    expect(isLargeAndOld({ size: 600 * MB, modified: now - 30 * day }, 500 * MB, 180, now)).toBe(false);
+    expect(isLargeAndOld({ size: 600 * MB, modified: null }, 500 * MB, 180, now)).toBe(false);
+  });
+
+  test("sobras: pastas vazias (só a de cima), temporários, nunca as pastas do próprio celular nem as dos aplicativos", () => {
+    const tree: Record<string, [string, boolean, number][]> = {
+      r: [["Android", true, 0], ["Music", true, 0], ["Viagem", true, 0], ["Download", true, 0]],
+      "r/Android": [["vazia", true, 0]],
+      "r/Android/vazia": [],
+      "r/Music": [],
+      "r/Viagem": [["Antigas", true, 0], ["temp", true, 0], ["foto.jpg", false, 10]],
+      "r/Viagem/Antigas": [["Rascunhos", true, 0]],
+      "r/Viagem/Antigas/Rascunhos": [],
+      "r/Viagem/temp": [["a.bin", false, 7]],
+      "r/Download": [["jogo.apk.crdownload", false, 5], ["nota.pdf", false, 3]],
+    };
+    const found = leftoversIn("r", (uri) => tree[uri]?.map(([name, isFolder, size]) => ({ uri: `${uri}/${name}`, name, isFolder, size })) ?? null);
+    expect(found.map((item) => `${item.kind}:${item.uri}:${item.size}`).sort()).toEqual([
+      "empty:r/Viagem/Antigas:0",
+      "temp:r/Download/jogo.apk.crdownload:5",
+      "temp:r/Viagem/temp:7",
+    ]);
   });
 });

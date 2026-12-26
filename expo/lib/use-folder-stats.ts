@@ -1,19 +1,23 @@
 // What a folder holds, measured after its row is drawn and kept, so a folder seen again shows its figures at once.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { folderStats } from "./device-files";
-import type { FolderStats } from "./files";
+import { folderStats, gatheredStats } from "./device-files";
+import type { Collection, FolderStats } from "./files";
 import { useListing } from "./listing";
 import { useFoldersVersion } from "./pending";
 
 const known = new Map<string, FolderStats>();
-const KNOWN_FOLDERS = 600;
+const KNOWN_FOLDERS = 1500;
 
-// The sizes take long to measure, so the last ones are kept between visits: the home screen opens with its
-// figures in place and corrects them once the folders are measured again.
+// When each folder was last measured, by the count of changes the app had made: a folder measured since the last
+// change is not measured again each time its row scrolls back into view.
+const measuredAt = new Map<string, number>();
+
+// The sizes take long to measure, so the last ones are kept between visits: a screen opens with its figures in
+// place and corrects them once the folders are measured again.
 const STORE_KEY = "arquivo-facil/pastas-medidas";
-const STORED_FOLDERS = 30;
+const STORED_FOLDERS = 400;
 let restored: Promise<void> | null = null;
 let saving: ReturnType<typeof setTimeout> | null = null;
 
@@ -41,7 +45,7 @@ function save() {
   saving = setTimeout(() => {
     saving = null;
     const stored = [...known.entries()]
-      .filter(([key, stats]) => key.startsWith("deep:") && stats.size != null)
+      .filter(([key, stats]) => !key.startsWith("items") && stats.size != null)
       .slice(-STORED_FOLDERS)
       .map(([key, stats]) => [key, stats.items, stats.size]);
     AsyncStorage.setItem(STORE_KEY, JSON.stringify(stored)).catch(() => {
@@ -51,42 +55,39 @@ function save() {
 }
 
 /**
- * A folder's number of items and, when `deep`, the space everything inside it takes. Undefined while it is being
- * measured for the first time, null when the folder cannot be read. Measured again whenever the app changes a folder.
+ * Figures kept under a key: undefined while they are measured for the first time, null when they cannot be.
+ * Measured again whenever the app changes a folder; `kept` figures also survive the app closing.
  */
-export function useFolderStats(uri: string | null, deep = false): FolderStats | null | undefined {
+function useMeasured(key: string | null, kept: boolean, measure: () => Promise<FolderStats | null>): FolderStats | null | undefined {
   const version = useFoldersVersion();
-  const { hidden } = useListing();
-  // With the hidden items showing a folder counts them too, so its figures are kept apart.
-  const key = uri ? `${deep ? "deep" : "items"}${hidden ? "+" : ""}:${uri}` : null;
   const [state, setState] = useState<{ key: string | null; stats: FolderStats | null | undefined }>({ key, stats: undefined });
-
   const [, redraw] = useState(0);
-
-  // The sizes kept from the last visit show while the folder is measured again.
-  useEffect(() => {
-    if (!deep || !key || known.has(key)) return;
-    let live = true;
-    void restore().then(() => {
-      if (live && known.has(key)) redraw((value) => value + 1);
-    });
-    return () => {
-      live = false;
-    };
-  }, [deep, key]);
+  const run = useRef(measure);
+  run.current = measure;
 
   useEffect(() => {
-    if (!uri || !key) return;
+    if (!key) return;
     let live = true;
-    (deep ? restore() : Promise.resolve())
-      .then(() => folderStats(uri, deep, hidden))
+    (kept ? restore() : Promise.resolve())
+      .then(() => {
+        // The figures kept from the last visit show while the folder is measured again.
+        if (live && known.has(key)) redraw((value) => value + 1);
+        if (measuredAt.get(key) === version && known.has(key)) return known.get(key);
+        return run.current().then((stats) => {
+          if (stats) {
+            if (known.size >= KNOWN_FOLDERS) {
+              known.clear();
+              measuredAt.clear();
+            }
+            known.set(key, stats);
+            measuredAt.set(key, version);
+            if (kept) save();
+          } else known.delete(key);
+          return stats;
+        });
+      })
       .then((stats) => {
-        if (stats) {
-          if (known.size >= KNOWN_FOLDERS) known.clear();
-          known.set(key, stats);
-          if (deep) save();
-        } else known.delete(key);
-        if (live) setState({ key, stats });
+        if (live) setState({ key, stats: stats ?? null });
       })
       .catch(() => {
         if (live) setState({ key, stats: null });
@@ -94,8 +95,26 @@ export function useFolderStats(uri: string | null, deep = false): FolderStats | 
     return () => {
       live = false;
     };
-  }, [uri, key, deep, hidden, version]);
+  }, [key, kept, version]);
 
   if (!key) return null;
   return state.key === key && state.stats !== undefined ? state.stats : known.get(key);
+}
+
+/**
+ * A folder's number of items and, when `deep`, the space everything inside it takes. Undefined while it is being
+ * measured for the first time, null when the folder cannot be read.
+ */
+export function useFolderStats(uri: string | null, deep = false): FolderStats | null | undefined {
+  const { hidden } = useListing();
+  // With the hidden items showing a folder counts them too, so its figures are kept apart.
+  const key = uri ? `${deep ? "deep" : "items"}${hidden ? "+" : ""}:${uri}` : null;
+  return useMeasured(key, deep, () => (uri ? folderStats(uri, deep, hidden) : Promise.resolve(null)));
+}
+
+/** The space a gathering's files take and how many they are, wherever in the memory they sit. */
+export function useGatheredStats(collection: Collection | null): FolderStats | null | undefined {
+  const { hidden } = useListing();
+  const key = collection ? `gathered${hidden ? "+" : ""}:${collection.key}` : null;
+  return useMeasured(key, true, () => (collection ? gatheredStats(collection, hidden) : Promise.resolve(null)));
 }

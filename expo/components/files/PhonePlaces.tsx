@@ -8,7 +8,7 @@ import { readable } from "@/lib/layout";
 import { symbolProps } from "@/lib/symbols";
 import { space, useKindColors, useThemeColors } from "@/lib/theme";
 import { useFolderStats } from "@/lib/use-folder-stats";
-import { toggleViewMode, viewToggle, type ViewMode } from "@/lib/view-mode";
+import { toggleViewMode, viewKey, viewToggle, type ViewMode } from "@/lib/view-mode";
 
 import { ItemRow, ItemTile, RowDivider, SectionTitle } from "./rows";
 
@@ -81,7 +81,7 @@ export function PhonePlaces({ places, mode, onOpen, gathered }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={toggle.label}
-            onPress={toggleViewMode}
+            onPress={() => toggleViewMode(viewKey("home"))}
             className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
           >
             <SymbolView {...symbolProps(toggle.icon)} size={22} tintColor={colors.primary} />

@@ -1,48 +1,33 @@
 import { SymbolView } from "expo-symbols";
-import { View } from "react-native";
+import { memo } from "react";
 
 import { placeKind, placeSymbol } from "@/lib/file-symbols";
-import type { Collection } from "@/lib/files";
-import { readable } from "@/lib/layout";
+import { statsLabel, type Collection } from "@/lib/files";
 import { symbolProps } from "@/lib/symbols";
-import { space, useKindColors, useThemeColors } from "@/lib/theme";
+import { useKindColors, useThemeColors } from "@/lib/theme";
+import { useGatheredStats } from "@/lib/use-folder-stats";
 import type { ViewMode } from "@/lib/view-mode";
 
-import { GridGap, ItemRow, ItemTile, RowDivider } from "./rows";
+import { ItemRow, ItemTile } from "./rows";
 
-type Props = { pins: Collection[]; mode: ViewMode; onOpen: (pin: Collection) => void };
+type Props = { pin: Collection; mode: ViewMode; onOpen: (pin: Collection) => void };
 
-/** The gatherings a folder leads with, such as the camera's photos inside Pictures, drawn like the folder's own items. */
-export function Pins({ pins, mode, onOpen }: Props) {
+/**
+ * A gathering a folder leads with, such as the camera's photos inside Pictures: drawn among the folder's own
+ * folders and exactly like them, with the space its files take and how many they are.
+ */
+export const PinItem = memo(function PinItem({ pin, mode, onOpen }: Props) {
   const colors = useThemeColors();
   const kindColors = useKindColors();
-  const item = (pin: Collection) => ({
+  const stats = useGatheredStats(pin);
+  const item = {
     symbol: placeSymbol(pin.key),
     tint: kindColors[placeKind(pin.key)],
     title: pin.label,
+    subtitle: stats === undefined ? "Calculando…" : stats ? statsLabel(stats) : null,
     label: `Abrir ${pin.label}`,
     onPress: () => onOpen(pin),
-  });
-  if (mode === "grid") {
-    return (
-      <View>
-        <View style={readable} className="flex-row flex-wrap gap-item px-margin">
-          {pins.map((pin) => (
-            <ItemTile key={pin.key} {...item(pin)} fit={132} />
-          ))}
-        </View>
-        <GridGap />
-      </View>
-    );
-  }
-  return (
-    <View style={{ paddingBottom: space.inline }}>
-      {pins.map((pin) => (
-        <View key={pin.key}>
-          <ItemRow {...item(pin)} trailing={<SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />} />
-          <RowDivider />
-        </View>
-      ))}
-    </View>
-  );
-}
+  };
+  if (mode === "grid") return <ItemTile {...item} />;
+  return <ItemRow {...item} trailing={<SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />} />;
+});

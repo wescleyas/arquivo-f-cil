@@ -8,16 +8,18 @@ import { EntryItem } from "@/components/files/EntryItem";
 import { EXTRACT_BAR_HEIGHT, ExtractBar } from "@/components/files/ExtractBar";
 import { FolderEmpty, FolderError, FolderLoading } from "@/components/files/FolderStates";
 import { PASTE_BAR_HEIGHT, PasteBar } from "@/components/files/PasteBar";
-import { Pins } from "@/components/files/Pins";
+import { PinItem } from "@/components/files/Pins";
 import { GridGap, RowDivider } from "@/components/files/rows";
 import { SearchBar } from "@/components/files/SearchBar";
 import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/SelectionBar";
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { detailsRoute } from "@/lib/details-route";
-import { collectionAt, openFile, pasteEntry, pinsAt, type OpenResult } from "@/lib/device-files";
+import { collectionAt, fromRoute, openFile, pasteEntry, pinsAt, setAsideAt, type OpenResult } from "@/lib/device-files";
 import {
   hasPreview,
+  isPin,
+  isSetAside,
   isSpread,
   isZip,
   itemsLabel,
@@ -25,6 +27,7 @@ import {
   pasteProblem,
   selectionTitle,
   toggleSelected,
+  withPins,
   type Collection,
   type Entry,
   type Order,
@@ -38,8 +41,9 @@ import { foldersChanged, setPending, usePending } from "@/lib/pending";
 import { space, useThemeColors } from "@/lib/theme";
 import { useExtract } from "@/lib/use-extract";
 import { useFolderEntries } from "@/lib/use-folder-entries";
+import { useFolderStats } from "@/lib/use-folder-stats";
 import { useRemove } from "@/lib/use-remove";
-import { toggleViewMode, useViewMode, viewToggle } from "@/lib/view-mode";
+import { toggleViewMode, useViewMode, viewKey, viewToggle } from "@/lib/view-mode";
 
 /** What to say when a file did not open; nothing when it did. */
 const openMessages: Partial<Record<OpenResult, string>> = {
@@ -55,13 +59,15 @@ const orderLines: Record<Order, string | null> = { name: null, date: "Mais novos
 
 export default function FolderScreen() {
   const params = useLocalSearchParams<{ uri?: string; name?: string; collection?: string; search?: string }>();
-  const uri = params.uri ?? "";
+  const uri = fromRoute(params.uri);
   const name = params.name ?? "Pasta";
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const router = useRouter();
   const toast = useToast();
-  const mode = useViewMode();
+  // Each folder keeps its own choice of list or grid.
+  const viewId = viewKey({ uri, collection: params.collection || undefined });
+  const mode = useViewMode(viewId);
   const listing = useListing();
 
   // The search of this folder and of everything inside it: what is typed is looked for a moment after the typing stops.
@@ -84,11 +90,20 @@ export default function FolderScreen() {
   const { state, entries: read, retry } = useFolderEntries(source);
   // Pictures and Movies lead with gatherings from elsewhere; a folder they already stand for is not listed twice.
   const pins = useMemo(() => (spread ? [] : pinsAt(uri)), [spread, uri]);
+  // A folder another shortcut stands for stays out while it holds nothing: WhatsApp's old folder inside Pictures.
+  const aside = useMemo(() => {
+    const names = spread ? [] : setAsideAt(uri);
+    return names.length > 0 ? read.find((entry) => entry.isFolder && isSetAside(entry.name, names)) : undefined;
+  }, [read, spread, uri]);
+  const asideStats = useFolderStats(aside?.uri ?? null);
+  const hideAside = aside !== undefined && !(asideStats && asideStats.items > 0);
   const entries = useMemo(() => {
-    if (pins.length === 0) return read;
+    if (pins.length === 0 && !hideAside) return read;
     const stood = new Set(pins.flatMap((pin) => pin.roots));
-    return read.filter((entry) => !stood.has(entry.uri));
-  }, [pins, read]);
+    return read.filter((entry) => !stood.has(entry.uri) && !(hideAside && entry === aside));
+  }, [aside, hideAside, pins, read]);
+  // The gatherings sit among the folder's own folders, drawn like them.
+  const rows = useMemo(() => withPins(entries, pins), [entries, pins]);
   const [busy, setBusy] = useState(false);
   const waiting = usePending();
   const pending = spread ? null : waiting;
@@ -237,8 +252,11 @@ export default function FolderScreen() {
   const open = useCallback((entry: Entry) => void press(entry), [press]);
   const chooseOne = useCallback((entry: Entry, action: Pending["mode"]) => choose([entry], action), [choose]);
   const removeOne = useCallback((entry: Entry) => remove([entry]), [remove]);
-  const renderItem = useCallback<ListRenderItem<Entry>>(
-    ({ item }) => (
+  const renderItem = useCallback<ListRenderItem<Entry | Collection>>(
+    ({ item }) =>
+      isPin(item) ? (
+        <PinItem pin={item} mode={mode} onOpen={openPin} />
+      ) : (
       <EntryItem
         entry={item}
         mode={mode}
@@ -253,25 +271,20 @@ export default function FolderScreen() {
         onDelete={removeOne}
         onExtract={extract}
       />
-    ),
-    [chooseOne, details, extract, mode, open, removeOne, rename, select, selected, selecting, spread],
+      ),
+    [chooseOne, details, extract, mode, open, openPin, removeOne, rename, select, selected, selecting, spread],
   );
 
-  // What leads the list: the folder's gatherings, then a line when the list is not a plain alphabetical folder.
+  // What leads the list: a line when it is not a plain alphabetical folder.
   const line = [spread && state.status === "ready" && entries.length > 0 ? `${entries.length} ${entries.length === 1 ? "item" : "itens"}` : null, recent ? orderLines.date : orderLines[listing.order]]
     .filter(Boolean)
     .join(" · ");
   const lead =
-    pins.length > 0 || (line && entries.length > 0) ? (
-      <View>
-        {pins.length > 0 ? <Pins pins={pins} mode={mode} onOpen={openPin} /> : null}
-        {line && entries.length > 0 ? (
-          <View style={readable} className="px-margin pb-stack">
-            <Text className="text-[13px] font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              {line}
-            </Text>
-          </View>
-        ) : null}
+    line && entries.length > 0 ? (
+      <View style={readable} className="px-margin pb-stack">
+        <Text className="text-[13px] font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          {line}
+        </Text>
       </View>
     ) : undefined;
 
@@ -322,7 +335,7 @@ export default function FolderScreen() {
                             onPress: () => router.push({ pathname: "/new-folder", params: { uri } }),
                           },
                         ]),
-                    { label: toggle.label, icon: toggle.icon, onPress: toggleViewMode },
+                    { label: toggle.label, icon: toggle.icon, onPress: () => toggleViewMode(viewId) },
                     // The recent files are always the newest first.
                     ...(recent ? [] : orders)
                       .filter((order) => order !== listing.order)
@@ -342,14 +355,14 @@ export default function FolderScreen() {
         key={mode}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={lead}
-        data={entries}
+        data={rows}
         numColumns={grid ? 2 : 1}
         columnWrapperStyle={grid ? [readable, { gap: space.item, paddingHorizontal: space.margin }] : undefined}
-        keyExtractor={(entry) => entry.uri}
+        keyExtractor={(item) => (isPin(item) ? `gathered:${item.key}` : item.uri)}
         contentInsetAdjustmentBehavior="automatic"
         initialNumToRender={12}
-        maxToRenderPerBatch={12}
-        windowSize={7}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         contentContainerStyle={{
           paddingBottom: 24 + (dock ? dock + 40 : 0),
           paddingTop: grid ? space.item : space.stack,
@@ -360,7 +373,7 @@ export default function FolderScreen() {
             <FolderLoading />
           ) : state.status === "error" ? (
             <FolderError onRetry={retry} />
-          ) : pins.length > 0 ? undefined : (
+          ) : (
             <FolderEmpty kind={source.query ? "search" : recent ? "recent" : gathered ? "gathered" : "folder"} />
           )
         }

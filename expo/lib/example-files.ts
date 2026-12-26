@@ -32,8 +32,9 @@ const exampleFiles: Record<string, [string, number, number][]> = {
   "exemplo://primary/Download": [
     ["Boleto dezembro.pdf", 96_000, 1], ["Comprovante Pix.pdf", 54_000, 2], ["Receita de bolo.txt", 2_100, 6],
     ["Planilha de gastos.xlsx", 31_000, 12], ["Áudio da reunião.m4a", 7_800_000, 15], ["Mapa do bairro.png", 1_750_000, 4],
-    ["Cardápio.jpg", 620_000, 8],
+    ["Cardápio.jpg", 620_000, 8], ["Boleto dezembro (1).pdf", 96_000, 1], ["Jogo.apk.crdownload", 23_400_000, 21],
   ],
+  "exemplo://primary/Viagem/temp": [["rascunho.tmp", 120_000, 30]],
   "exemplo://primary/Documents": [
     ["Contrato de aluguel.pdf", 780_000, 30], ["RG frente.jpg", 1_200_000, 44], ["Currículo.docx", 64_000, 58],
   ],
@@ -55,7 +56,10 @@ const exampleFiles: Record<string, [string, number, number][]> = {
 
 const exampleSubfolders: Record<string, string[]> = {
   "exemplo://primary": ["Android", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "Viagem"],
-  "exemplo://primary/Viagem": ["Praia"],
+  "exemplo://primary/Viagem": ["Praia", "temp"],
+  "exemplo://primary/Documents": ["Notas antigas"],
+  "exemplo://primary/Documents/Notas antigas": ["Rascunhos"],
+  "exemplo://primary/Documents/Notas antigas/Rascunhos": [],
   "exemplo://primary/DCIM": ["Camera"],
   "exemplo://primary/Pictures": ["Instagram", "Screenshots", "WhatsApp"],
   "exemplo://primary/Pictures/WhatsApp": [],

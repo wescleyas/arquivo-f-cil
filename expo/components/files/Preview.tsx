@@ -6,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
+import { usePicture } from "@/lib/use-picture";
 
 export type PreviewSource = { uri: string; video: boolean };
 
@@ -15,20 +16,23 @@ export type PreviewSource = { uri: string; video: boolean };
  */
 export function Preview({ source, children }: { source?: PreviewSource; children: ReactNode }) {
   const colors = useThemeColors();
-  const [status, setStatus] = useState<"waiting" | "shown" | "failed">("waiting");
-  if (!source || status === "failed") return children;
+  const picture = usePicture(source);
+  // What happened to the picture last drawn: a row that takes another file starts over.
+  const [drawn, setDrawn] = useState<{ picture: string; status: "shown" | "failed" } | null>(null);
+  const status = picture && drawn?.picture === picture ? drawn.status : "waiting";
+  if (!source || !picture || status === "failed") return children;
   return (
     <>
       {status === "shown" ? null : children}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Image
-          source={{ uri: source.uri }}
-          recyclingKey={source.uri}
+          source={{ uri: picture }}
+          recyclingKey={picture}
           contentFit="cover"
           cachePolicy="memory-disk"
           accessible={false}
-          onLoad={() => setStatus("shown")}
-          onError={() => setStatus("failed")}
+          onLoad={() => setDrawn({ picture, status: "shown" })}
+          onError={() => setDrawn({ picture, status: "failed" })}
           style={StyleSheet.absoluteFill}
         />
         {source.video && status === "shown" ? (

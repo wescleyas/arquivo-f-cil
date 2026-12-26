@@ -2,13 +2,13 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { NameSheet } from "@/components/files/NameSheet";
 import { useToast } from "@/components/ui/Toast";
-import { createFolder, listFolder } from "@/lib/device-files";
+import { createFolder, fromRoute, listFolder } from "@/lib/device-files";
 import { folderNameProblem } from "@/lib/files";
 import { success } from "@/lib/haptics";
 import { foldersChanged } from "@/lib/pending";
 
 export default function NewFolderSheet() {
-  const { uri = "" } = useLocalSearchParams<{ uri?: string }>();
+  const uri = fromRoute(useLocalSearchParams<{ uri?: string }>().uri);
   const router = useRouter();
   const toast = useToast();
 

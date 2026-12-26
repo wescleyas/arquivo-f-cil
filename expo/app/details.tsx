@@ -2,7 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { rootUriOf } from "@/lib/device-files";
+import { fromRoute, rootUriOf } from "@/lib/device-files";
 import { formatBytes, kindLabel, locationLabel, longDate, countLabel } from "@/lib/files";
 import { readable } from "@/lib/layout";
 import { useFolderStats } from "@/lib/use-folder-stats";
@@ -26,7 +26,7 @@ export default function DetailsSheet() {
   const isFolder = params.folder === "1";
   const name = params.name ?? "";
   const phone = useVolumes()?.volumes.find((volume) => volume.primary);
-  const stats = useFolderStats(isFolder ? (params.uri ?? null) : null, true);
+  const stats = useFolderStats(isFolder && params.uri ? fromRoute(params.uri) : null, true);
   const size = isFolder
     ? stats === undefined
       ? "Calculando…"
@@ -44,7 +44,7 @@ export default function DetailsSheet() {
         {size ? <Fact label="Tamanho" value={size} /> : null}
         {isFolder && stats ? <Fact label="Conteúdo" value={countLabel(stats.items)} /> : null}
         {params.modified ? <Fact label="Modificado em" value={longDate(Number(params.modified))} /> : null}
-        <Fact label="Local" value={locationLabel(params.parentUri ?? "", phone ? rootUriOf(phone) : null)} />
+        <Fact label="Local" value={locationLabel(fromRoute(params.parentUri), phone ? rootUriOf(phone) : null)} />
       </View>
     </ScrollView>
   );

@@ -2,15 +2,15 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { NameSheet } from "@/components/files/NameSheet";
 import { useToast } from "@/components/ui/Toast";
-import { listFolder, renameEntry } from "@/lib/device-files";
+import { fromRoute, listFolder, renameEntry } from "@/lib/device-files";
 import { isAtOrUnder, renameProblem } from "@/lib/files";
 import { success } from "@/lib/haptics";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
 
 export default function RenameSheet() {
   const params = useLocalSearchParams<{ uri?: string; parentUri?: string; name?: string; folder?: string }>();
-  const uri = params.uri ?? "";
-  const parentUri = params.parentUri ?? "";
+  const uri = fromRoute(params.uri);
+  const parentUri = fromRoute(params.parentUri);
   const current = params.name ?? "";
   const router = useRouter();
   const toast = useToast();

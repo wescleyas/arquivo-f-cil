@@ -16,14 +16,14 @@ import { tick } from "@/lib/haptics";
 import { useSpaceByKind } from "@/lib/use-space";
 import { useUpdate } from "@/lib/use-update";
 import { useVolumes } from "@/lib/use-volumes";
-import { useViewMode } from "@/lib/view-mode";
+import { useViewMode, viewKey } from "@/lib/view-mode";
 
 export default function PlacesScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const toast = useToast();
   const focused = useIsFocused();
-  const mode = useViewMode();
+  const mode = useViewMode(viewKey("home"));
   const snapshot = useVolumes();
   const update = useUpdate();
 
@@ -82,6 +82,10 @@ export default function PlacesScreen() {
             onTrash={() => {
               tick();
               router.push("/trash");
+            }}
+            onTools={() => {
+              tick();
+              router.push("/tools");
             }}
           />
         ) : null}

@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 import { kindSymbols } from "@/lib/file-symbols";
-import { countLabel, formatBytes, kindOf, shortDate, spreadLabel, type Entry } from "@/lib/files";
+import { formatBytes, kindOf, shortDate, spreadLabel, statsLabel, type Entry } from "@/lib/files";
 import { useKindColors } from "@/lib/theme";
 import { useFolderStats } from "@/lib/use-folder-stats";
 import type { ViewMode } from "@/lib/view-mode";
@@ -36,9 +36,9 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
   }, [entry]);
   const kind = kindOf(entry.name, entry.isFolder);
   const preview = useMemo(() => (entry.preview ? { uri: entry.preview, video: kind === "video" } : undefined), [entry.preview, kind]);
-  // A folder says how many items it holds; a file, its size.
-  const stats = useFolderStats(entry.isFolder ? entry.uri : null);
-  const figure = entry.isFolder ? (stats ? countLabel(stats.items) : null) : details ? formatBytes(details.size) : null;
+  // A folder says the space it takes and how many items it holds; a file, its size.
+  const stats = useFolderStats(entry.isFolder ? entry.uri : null, true);
+  const figure = entry.isFolder ? (stats === undefined ? "Calculando…" : stats ? statsLabel(stats) : null) : details ? formatBytes(details.size) : null;
   const size = spread ? spreadLabel(figure, entry.uri) : figure;
   const shared = {
     symbol: kindSymbols[kind],

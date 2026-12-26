@@ -48,6 +48,7 @@ import {
   phonePlaces,
   pinnedCollections,
   plainListing,
+  setAsideNames,
   planExtraction,
   sortEntries,
   spaceKinds,
@@ -102,6 +103,12 @@ export function collectionAt(key: string): Collection | null {
 export function pinsAt(folderUri: string): Collection[] {
   const root = phoneRoot();
   return root ? pinnedCollections(isExample ? encodeURI(folderUri) : folderUri, isExample ? encodeURI(root) : root).map(placed) : [];
+}
+
+/** The folders this folder leaves out while they are empty, by name in lower case. */
+export function setAsideAt(folderUri: string): string[] {
+  const root = phoneRoot();
+  return root ? setAsideNames(isExample ? encodeURI(folderUri) : folderUri, isExample ? encodeURI(root) : root) : [];
 }
 
 export function canBrowse(uri: string): boolean {
@@ -232,7 +239,35 @@ export async function readFolder(uri: string, view: Listing = plainListing): Pro
   });
 }
 
-const pathOf = (uri: string) => decodeURIComponent(trimSlash(uri).slice("file://".length));
+/** Where an address of the phone's memory sits on the phone, as the system writes it. */
+export function pathOf(uri: string): string {
+  const text = trimSlash(uri).slice("file://".length);
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * An address a screen received from the one before, written again the way the app writes addresses. The way
+ * there may hand it over decoded, and a name with a space, an accent or a # must mean the same file on both sides.
+ */
+export function fromRoute(uri: string | undefined): string {
+  if (!uri) return "";
+  if (isExample || !uri.startsWith("file://")) return uri;
+  const text = uri.slice("file://".length);
+  let path = text;
+  try {
+    path = decodeURIComponent(text);
+  } catch {
+    // Already plain text, with a % of its own in a name.
+  }
+  return uriOf(path);
+}
+
+/** The address of a place on the phone, each part of it encoded. */
+export const uriOf = (path: string) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
 
 function entryAt(address: string, name: string, isFolder: boolean, size?: number, modified?: number): Entry {
   if (isFolder) return { uri: address, name, isFolder: true };
@@ -273,7 +308,7 @@ export async function readSource(source: Source, view: Listing): Promise<Entry[]
   if (!findAvailable) throw new Error("unavailable");
   const { paths, folders, sizes, modified } = await findFilesAt({ ...find, roots: find.roots.filter((root) => root.startsWith("file://")).map(pathOf) });
   return paths.map((path, index) =>
-    entryAt(`file://${path.split("/").map(encodeURIComponent).join("/")}`, path.slice(path.lastIndexOf("/") + 1), folders[index] ?? false, sizes[index], modified[index]),
+    entryAt(uriOf(path), path.slice(path.lastIndexOf("/") + 1), folders[index] ?? false, sizes[index], modified[index]),
   );
 }
 
@@ -283,6 +318,28 @@ export async function spaceByKind(rootUri: string): Promise<SpaceByKind | null> 
   if (!findAvailable || !rootUri.startsWith("file://")) return null;
   try {
     return await spaceByKindAt(pathOf(rootUri), spaceKinds.map((kind) => kind.extensions.join(",")), TRASH_FOLDER);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The space a gathering's files take and how many they are, wherever they sit; null when it cannot be measured.
+ */
+export async function gatheredStats(collection: Collection, hidden = false): Promise<FolderStats | null> {
+  const extensions = extensionsShown(collection.show);
+  if (isExample) {
+    const found = exampleFind({ roots: collection.roots, extensions, query: "", hidden, order: "name", limit: Number.MAX_SAFE_INTEGER, skip: TRASH_FOLDER });
+    return { items: found.length, size: found.reduce((total, entry) => total + (entry.details?.().size ?? 0), 0) };
+  }
+  if (!findAvailable || extensions.length === 0) return null;
+  try {
+    const roots = [...new Set(collection.roots.filter((root) => root.startsWith("file://")).map(pathOf))];
+    const measured = await Promise.all(roots.map((root) => spaceByKindAt(root, [extensions.join(",")], TRASH_FOLDER)));
+    return {
+      items: measured.reduce((total, space) => total + (space.counts[0] ?? 0), 0),
+      size: measured.reduce((total, space) => total + (space.sizes[0] ?? 0), 0),
+    };
   } catch {
     return null;
   }

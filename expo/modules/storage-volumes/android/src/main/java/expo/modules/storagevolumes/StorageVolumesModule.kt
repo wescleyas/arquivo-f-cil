@@ -5,20 +5,29 @@ import android.content.Intent
 import android.icu.text.CollationKey
 import android.icu.text.Collator
 import android.icu.text.RuleBasedCollator
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.util.Size
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.Charset
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import expo.modules.kotlin.Promise
@@ -32,6 +41,17 @@ private class Listed(val file: File, val folder: Boolean, collator: Collator) {
   val key: CollationKey by lazy { collator.getCollationKey(file.name) }
 }
 
+/** A search of the tools that was told to stop: nobody is waiting for its answer. */
+private class Stopped : RuntimeException("stopped")
+
+/** A photo being compared with its neighbours: how it looks in 64 bits, its size in pixels and its shape. */
+private class Look(val file: File, val time: Long) {
+  var hash = 0L
+  var pixels = 0L
+  var ratio = 0f
+  var seen = false
+}
+
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
  * the app browse that memory by path, turns a path into an address another app may open, lists and measures
@@ -42,6 +62,18 @@ class StorageVolumesModule : Module() {
   // measurement of a big folder never holds back the listing of the folder being opened.
   private val quick: ExecutorService = Executors.newFixedThreadPool(4)
   private val slow: ExecutorService = Executors.newFixedThreadPool(2)
+
+  // The long searches of the cleaning tools run one at a time, away from the folders being browsed. Each one
+  // carries the number the counter had when it was asked for and gives up once the counter moves on.
+  private val tools: ExecutorService = Executors.newSingleThreadExecutor()
+  private val scans = AtomicInteger(0)
+  @Volatile private var lastProgress = 0L
+
+  // The small pictures of videos are made two at a time, the last one asked for first: what is on screen now
+  // comes before what was scrolled past.
+  private val thumbLock = Any()
+  private val thumbWaiting = ArrayDeque<Pair<String, Promise>>()
+  private var thumbWorkers = 0
 
   private fun answer(executor: ExecutorService, promise: Promise, work: () -> Any?) {
     executor.execute {
@@ -68,7 +100,7 @@ class StorageVolumesModule : Module() {
       contentUri(path)
     }
 
-    Events("onExtractProgress")
+    Events("onExtractProgress", "onScanProgress")
 
     AsyncFunction("zipEntries") { path: String ->
       withZip(path) { zip -> zip.entries().toList().map { it.name } }
@@ -88,6 +120,47 @@ class StorageVolumesModule : Module() {
 
     AsyncFunction("spaceByKind") { root: String, groups: List<String>, skip: String, promise: Promise ->
       answer(slow, promise) { spaceByKind(root, groups, skip) }
+    }
+
+    AsyncFunction("moveToTrash") { trash: String, paths: List<String>, origins: List<String>, now: Double, promise: Promise ->
+      answer(quick, promise) { moveToTrash(trash, paths, origins, now.toLong()) }
+    }
+
+    AsyncFunction("listTrash") { trash: String, promise: Promise ->
+      answer(quick, promise) { listTrash(trash) }
+    }
+
+    AsyncFunction("moveItem") { source: String, folder: String, name: String, promise: Promise ->
+      answer(quick, promise) { moveItem(source, folder, name) }
+    }
+
+    AsyncFunction("removePaths") { paths: List<String>, promise: Promise ->
+      answer(quick, promise) { paths.count { File(it).deleteRecursively() } }
+    }
+
+    AsyncFunction("videoThumb") { path: String, promise: Promise ->
+      requestThumb(path, promise)
+    }
+
+    Function("stopScans") {
+      scans.incrementAndGet()
+    }
+
+    AsyncFunction("findLarge") { root: String, minSize: Double, limit: Int, skip: String, promise: Promise ->
+      val scan = scans.get()
+      answer(tools, promise) { findLarge(root, minSize.toLong(), limit, skip, scan) }
+    }
+
+    AsyncFunction("findDuplicates") { root: String, skip: String, images: List<String>, promise: Promise ->
+      val scan = scans.get()
+      answer(tools, promise) { findDuplicates(root, skip, images.toHashSet(), scan) }
+    }
+
+    AsyncFunction("findLeftovers") { root: String, skip: List<String>, keep: List<String>, endings: List<String>, files: List<String>, folders: List<String>, promise: Promise ->
+      val scan = scans.get()
+      answer(tools, promise) {
+        findLeftovers(root, skip.toHashSet(), keep.toHashSet(), endings.toHashSet(), files.toHashSet(), folders.toHashSet(), scan)
+      }
     }
 
     AsyncFunction("extractZip") { path: String, destination: String, entries: List<String>, strip: Int ->
@@ -262,6 +335,543 @@ class StorageVolumesModule : Module() {
       }
     }
     return mapOf("items" to items, "size" to size.toDouble())
+  }
+
+  /**
+   * Puts an item in a new place: at once when the place is on the same memory, otherwise by copying it and then
+   * removing the original. Nothing is ever written over, and a failure leaves no half copy behind.
+   */
+  private fun relocate(source: File, target: File) {
+    if (target.exists()) {
+      throw IOException("The destination already exists")
+    }
+    if (source.renameTo(target)) {
+      return
+    }
+    try {
+      source.copyRecursively(target, overwrite = false)
+    } catch (error: Exception) {
+      target.deleteRecursively()
+      throw error
+    }
+    if (!source.deleteRecursively()) {
+      target.deleteRecursively()
+      throw IOException("The item cannot be taken from its place")
+    }
+  }
+
+  /**
+   * Moves each item into a folder of its own inside the trash, beside a note of where it came from. Answers the
+   * name each one is kept under, in the same order, empty for an item that could not be moved.
+   */
+  private fun moveToTrash(trash: String, paths: List<String>, origins: List<String>, now: Long): List<String> {
+    val bin = File(trash)
+    if (!bin.isDirectory && !bin.mkdirs()) {
+      throw IOException("The trash cannot be created")
+    }
+    var number = 1
+    return paths.mapIndexed { index, path ->
+      try {
+        val source = File(path)
+        if (!source.exists()) {
+          throw IOException("The item is gone")
+        }
+        var id: String
+        var slot: File
+        var note: File
+        do {
+          id = if (number == 1) "$now" else "$now-$number"
+          number += 1
+          slot = File(bin, id)
+          note = File(bin, "$id.origem")
+        } while (slot.exists() || note.exists())
+        if (!slot.mkdirs()) {
+          throw IOException("The trash cannot be written")
+        }
+        try {
+          note.writeText(origins.getOrElse(index) { "" })
+          relocate(source, File(slot, source.name))
+        } catch (error: Exception) {
+          slot.deleteRecursively()
+          note.delete()
+          throw error
+        }
+        id
+      } catch (error: Exception) {
+        ""
+      }
+    }
+  }
+
+  /** What waits in the trash: the name each item is kept under, where it sits now and where it came from. */
+  private fun listTrash(trash: String): Map<String, Any?> {
+    val bin = File(trash)
+    val ids = ArrayList<String>()
+    val paths = ArrayList<String>()
+    val folders = ArrayList<Boolean>()
+    val origins = ArrayList<String>()
+    for (slot in bin.listFiles() ?: emptyArray()) {
+      if (!slot.isDirectory) {
+        continue
+      }
+      val item = slot.listFiles()?.firstOrNull() ?: continue
+      val note = File(bin, slot.name + ".origem")
+      ids.add(slot.name)
+      paths.add(item.path)
+      folders.add(item.isDirectory)
+      origins.add(
+        try {
+          if (note.isFile) note.readText().trim() else ""
+        } catch (error: Exception) {
+          ""
+        }
+      )
+    }
+    return mapOf("ids" to ids, "paths" to paths, "folders" to folders, "origins" to origins)
+  }
+
+  /**
+   * Moves an item into a folder, making the folder when it is gone. When the name is taken there the item
+   * arrives as "name (2)". Answers where it sits now.
+   */
+  private fun moveItem(source: String, folder: String, name: String): String {
+    val from = File(source)
+    if (!from.exists()) {
+      throw IOException("The item is gone")
+    }
+    val into = File(folder)
+    if (!into.isDirectory && !into.mkdirs()) {
+      throw IOException("The folder cannot be created")
+    }
+    var target = File(into, name)
+    var number = 2
+    while (target.exists()) {
+      target = File(into, "$name ($number)")
+      number += 1
+    }
+    relocate(from, target)
+    return target.path
+  }
+
+  private fun requestThumb(path: String, promise: Promise) {
+    var dropped: Promise? = null
+    var start = false
+    synchronized(thumbLock) {
+      thumbWaiting.addLast(Pair(path, promise))
+      // What was asked for long ago and never reached is let go: its row asks again if it is still on screen.
+      if (thumbWaiting.size > 120) {
+        dropped = thumbWaiting.removeFirst().second
+      }
+      if (thumbWorkers < 2) {
+        thumbWorkers += 1
+        start = true
+      }
+    }
+    dropped?.resolve(null)
+    if (start) {
+      Thread { drainThumbs() }.start()
+    }
+  }
+
+  private fun drainThumbs() {
+    while (true) {
+      var next: Pair<String, Promise>? = null
+      synchronized(thumbLock) {
+        next = thumbWaiting.removeLastOrNull()
+        if (next == null) {
+          thumbWorkers -= 1
+        }
+      }
+      val job = next ?: return
+      try {
+        job.second.resolve(videoThumb(job.first))
+      } catch (error: Throwable) {
+        job.second.resolve(null)
+      }
+    }
+  }
+
+  /**
+   * The address of a small picture of a video, made once and kept in the app's own cache, so a folder full of
+   * videos is drawn from small files instead of opening every video again. Null when no picture can be made.
+   */
+  private fun videoThumb(path: String): String? {
+    val context = appContext.reactContext ?: return null
+    val file = File(path)
+    val folder = File(context.cacheDir, "miniaturas")
+    folder.mkdirs()
+    val name = hex(MessageDigest.getInstance("SHA-1").digest("$path|${file.length()}|${file.lastModified()}".toByteArray())) + ".jpg"
+    val kept = File(folder, name)
+    if (kept.length() > 0) {
+      return Uri.fromFile(kept).toString()
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return null
+    }
+    val picture = ThumbnailUtils.createVideoThumbnail(file, Size(320, 320), null)
+    val draft = File(folder, "$name.parte")
+    try {
+      FileOutputStream(draft).use { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+    } finally {
+      picture.recycle()
+    }
+    if (!draft.renameTo(kept)) {
+      draft.delete()
+      return null
+    }
+    return Uri.fromFile(kept).toString()
+  }
+
+  private fun hex(bytes: ByteArray): String {
+    val text = StringBuilder(bytes.size * 2)
+    for (byte in bytes) {
+      val value = byte.toInt() and 0xFF
+      text.append("0123456789abcdef"[value shr 4]).append("0123456789abcdef"[value and 0x0F])
+    }
+    return text.toString()
+  }
+
+  private fun live(scan: Int) {
+    if (scans.get() != scan) {
+      throw Stopped()
+    }
+  }
+
+  /** Tells the screen how far a search of the tools is, a few times a second at most. */
+  private fun progress(scan: Int, step: String, done: Int, total: Int) {
+    val now = System.currentTimeMillis()
+    if (scans.get() != scan || (now - lastProgress < 200 && done < total)) {
+      return
+    }
+    lastProgress = now
+    sendEvent("onScanProgress", mapOf("step" to step, "done" to done, "total" to total))
+  }
+
+  /** The bytes of everything inside a folder, however deep. */
+  private fun deepSize(folder: File): Long {
+    var size = 0L
+    val pending = ArrayDeque<File>()
+    pending.add(folder)
+    while (pending.isNotEmpty()) {
+      val children = pending.removeLast().listFiles() ?: continue
+      for (child in children) {
+        if (child.isDirectory) pending.add(child) else size += child.length()
+      }
+    }
+    return size
+  }
+
+  /** The largest files of the memory that take at least `minSize` bytes, the largest first. */
+  private fun findLarge(root: String, minSize: Long, limit: Int, skip: String, scan: Int): Map<String, Any?> {
+    val found = ArrayList<Pair<File, Long>>()
+    val pending = ArrayDeque<File>()
+    pending.add(File(root))
+    while (pending.isNotEmpty()) {
+      live(scan)
+      val children = pending.removeLast().listFiles() ?: continue
+      for (child in children) {
+        val name = child.name
+        if (name == skip || name.startsWith(".")) {
+          continue
+        }
+        if (child.isDirectory) {
+          pending.add(child)
+        } else {
+          val size = child.length()
+          if (size >= minSize) {
+            found.add(Pair(child, size))
+          }
+        }
+      }
+    }
+    val listed = found.sortedByDescending { it.second }.take(limit)
+    return mapOf(
+      "paths" to listed.map { it.first.path },
+      "folders" to listed.map { false },
+      "sizes" to listed.map { it.second.toDouble() },
+      "modified" to listed.map { it.first.lastModified().toDouble() }
+    )
+  }
+
+  /** The SHA-256 of a file's first `limit` bytes; null when the file cannot be read. */
+  private fun digest(file: File, limit: Long, scan: Int): String? {
+    return try {
+      val sha = MessageDigest.getInstance("SHA-256")
+      val buffer = ByteArray(256 * 1024)
+      var left = limit
+      var rounds = 0
+      FileInputStream(file).use { input ->
+        while (left > 0) {
+          val read = input.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
+          if (read < 0) break
+          sha.update(buffer, 0, read)
+          left -= read
+          rounds += 1
+          if (rounds % 32 == 0) live(scan)
+        }
+      }
+      hex(sha.digest())
+    } catch (error: IOException) {
+      null
+    }
+  }
+
+  private fun copyGroup(similar: Boolean, files: List<File>, pixels: List<Long>?): Map<String, Any?> {
+    return mapOf(
+      "similar" to similar,
+      "paths" to files.map { it.path },
+      "sizes" to files.map { it.length().toDouble() },
+      "modified" to files.map { it.lastModified().toDouble() },
+      "pixels" to files.indices.map { (pixels?.get(it) ?: 0L).toDouble() }
+    )
+  }
+
+  /**
+   * Looks at a photo small enough to compare: each of its 64 bits says whether a point is brighter than the one
+   * to its right. Photos with almost nothing in them are left out, since they would all look alike.
+   */
+  private fun look(look: Look) {
+    try {
+      val path = look.file.path
+      val bounds = BitmapFactory.Options()
+      bounds.inJustDecodeBounds = true
+      BitmapFactory.decodeFile(path, bounds)
+      val width = bounds.outWidth
+      val height = bounds.outHeight
+      if (width <= 0 || height <= 0) {
+        return
+      }
+      val options = BitmapFactory.Options()
+      var sample = 1
+      while (minOf(width, height) / (sample * 2) >= 32) {
+        sample *= 2
+      }
+      options.inSampleSize = sample
+      options.inPreferredConfig = Bitmap.Config.RGB_565
+      val decoded = BitmapFactory.decodeFile(path, options) ?: return
+      val small = Bitmap.createScaledBitmap(decoded, 9, 8, true)
+      var hash = 0L
+      for (y in 0 until 8) {
+        var left = gray(small.getPixel(0, y))
+        for (x in 1 until 9) {
+          val right = gray(small.getPixel(x, y))
+          hash = (hash shl 1) or (if (left > right) 1L else 0L)
+          left = right
+        }
+      }
+      if (small !== decoded) {
+        small.recycle()
+      }
+      decoded.recycle()
+      val detail = java.lang.Long.bitCount(hash)
+      if (detail < 6 || detail > 58) {
+        return
+      }
+      look.hash = hash
+      look.pixels = width.toLong() * height.toLong()
+      look.ratio = width.toFloat() / height.toFloat()
+      look.seen = true
+    } catch (error: Throwable) {
+      // A photo that cannot be read, or is too big to open, is simply not compared.
+    }
+  }
+
+  private fun gray(color: Int): Int {
+    return (((color shr 16) and 0xFF) * 299 + ((color shr 8) and 0xFF) * 587 + (color and 0xFF) * 114) / 1000
+  }
+
+  /**
+   * The files of the memory that exist more than once. Exact copies are told by content: files of the same size
+   * are compared by the SHA-256 of their beginning and then of the whole file. Photos that look alike are told
+   * among the photos of one folder taken within minutes of each other, such as bursts and repeated screenshots.
+   */
+  private fun findDuplicates(root: String, skip: String, images: Set<String>, scan: Int): Map<String, Any?> {
+    val bySize = HashMap<Long, ArrayList<File>>()
+    val photos = ArrayList<File>()
+    val pending = ArrayDeque<File>()
+    pending.add(File(root))
+    var read = 0
+    while (pending.isNotEmpty()) {
+      live(scan)
+      val children = pending.removeLast().listFiles() ?: continue
+      for (child in children) {
+        val name = child.name
+        if (name == skip || name.startsWith(".")) {
+          continue
+        }
+        if (child.isDirectory) {
+          pending.add(child)
+          continue
+        }
+        val size = child.length()
+        if (size <= 0) {
+          continue
+        }
+        bySize.getOrPut(size) { ArrayList() }.add(child)
+        if (images.contains(name.substringAfterLast('.', "").lowercase(Locale.ROOT))) {
+          photos.add(child)
+        }
+        read += 1
+      }
+      progress(scan, "files", read, 0)
+    }
+
+    val groups = ArrayList<Map<String, Any?>>()
+    val copies = HashSet<String>()
+    val start = 64L * 1024L
+    val sameSize = bySize.values.filter { it.size > 1 }
+    val total = sameSize.sumOf { it.size }
+    var done = 0
+    for (files in sameSize) {
+      live(scan)
+      for ((beginning, alike) in files.groupBy { digest(it, start, scan) }) {
+        if (beginning == null || alike.size < 2) {
+          continue
+        }
+        val whole = if (alike[0].length() <= start) mapOf(beginning to alike) else alike.groupBy { digest(it, Long.MAX_VALUE, scan) }
+        for ((content, equal) in whole) {
+          if (content == null || equal.size < 2) {
+            continue
+          }
+          groups.add(copyGroup(false, equal, null))
+          equal.forEach { copies.add(it.path) }
+        }
+      }
+      done += files.size
+      progress(scan, "copies", done, total)
+    }
+
+    // Photos that are not copies of anything, beside another photo of the same folder taken within minutes.
+    val window = 5L * 60L * 1000L
+    val folders = ArrayList<List<Look>>()
+    val toSee = ArrayList<Look>()
+    for (files in photos.filter { !copies.contains(it.path) }.groupBy { it.parent ?: "" }.values) {
+      if (files.size < 2) {
+        continue
+      }
+      val inTime = files.map { Look(it, it.lastModified()) }.sortedBy { it.time }
+      val near = inTime.filterIndexed { index, item ->
+        (index > 0 && item.time - inTime[index - 1].time <= window) ||
+          (index < inTime.size - 1 && inTime[index + 1].time - item.time <= window)
+      }
+      if (near.size > 1) {
+        folders.add(near)
+        toSee.addAll(near)
+      }
+    }
+    val readers = Executors.newFixedThreadPool(3)
+    try {
+      val seen = AtomicInteger(0)
+      readers.invokeAll(
+        toSee.map { item ->
+          Callable {
+            if (scans.get() == scan) {
+              look(item)
+            }
+            progress(scan, "photos", seen.incrementAndGet(), toSee.size)
+          }
+        }
+      )
+    } finally {
+      readers.shutdownNow()
+    }
+    live(scan)
+    for (near in folders) {
+      val parent = IntArray(near.size) { it }
+      fun rootOf(index: Int): Int {
+        var at = index
+        while (parent[at] != at) {
+          at = parent[at]
+        }
+        return at
+      }
+      for (first in near.indices) {
+        if (!near[first].seen) {
+          continue
+        }
+        var second = first + 1
+        while (second < near.size && near[second].time - near[first].time <= window) {
+          if (near[second].seen &&
+            java.lang.Long.bitCount(near[first].hash xor near[second].hash) <= 6 &&
+            abs(near[first].ratio - near[second].ratio) <= 0.02f
+          ) {
+            parent[rootOf(second)] = rootOf(first)
+          }
+          second += 1
+        }
+      }
+      for (cluster in near.indices.filter { near[it].seen }.groupBy { rootOf(it) }.values) {
+        if (cluster.size > 1) {
+          groups.add(copyGroup(true, cluster.map { near[it].file }, cluster.map { near[it].pixels }))
+        }
+      }
+    }
+    return mapOf("groups" to groups)
+  }
+
+  /**
+   * What is left over in the memory: folders with no file in them, however deep ("empty"), and the temporary
+   * files and folders programs leave behind ("temp"), told by the endings and names given. The top folders named
+   * in `skip` are not entered, and the phone's own folders named in `keep` are never taken for empty.
+   */
+  private fun findLeftovers(
+    root: String,
+    skip: Set<String>,
+    keep: Set<String>,
+    endings: Set<String>,
+    files: Set<String>,
+    folders: Set<String>,
+    scan: Int
+  ): Map<String, Any?> {
+    val paths = ArrayList<String>()
+    val kinds = ArrayList<String>()
+    val areFolders = ArrayList<Boolean>()
+    val sizes = ArrayList<Double>()
+    fun add(file: File, kind: String, folder: Boolean, size: Long) {
+      paths.add(file.path)
+      kinds.add(kind)
+      areFolders.add(folder)
+      sizes.add(size.toDouble())
+    }
+    // Answers whether the folder holds no file at all; its bare folders are told only when it is not bare itself.
+    fun visit(folder: File, depth: Int): Boolean {
+      live(scan)
+      val children = folder.listFiles() ?: return false
+      var bare = true
+      val bareInside = ArrayList<File>()
+      for (child in children) {
+        val name = child.name
+        val lower = name.lowercase(Locale.ROOT)
+        if (!child.isDirectory) {
+          bare = false
+          if (files.contains(lower) || endings.contains(lower.substringAfterLast('.', ""))) {
+            add(child, "temp", false, child.length())
+          }
+          continue
+        }
+        if (depth == 0 && skip.contains(name)) {
+          bare = false
+        } else if (folders.contains(lower)) {
+          bare = false
+          add(child, "temp", true, deepSize(child))
+        } else if (depth < 40 && visit(child, depth + 1)) {
+          if (depth > 0 || !keep.contains(lower)) {
+            bareInside.add(child)
+          }
+        } else {
+          bare = false
+        }
+      }
+      if (bare && depth > 0) {
+        return true
+      }
+      for (child in bareInside) {
+        add(child, "empty", true, 0L)
+      }
+      return false
+    }
+    visit(File(root), 0)
+    return mapOf("paths" to paths, "kinds" to kinds, "folders" to areFolders, "sizes" to sizes)
   }
 
   /** Opens a zip whose names are UTF-8, or, failing that, written the way old programs wrote them. */

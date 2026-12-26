@@ -118,6 +118,49 @@ export function pinnedCollections(folderUri: string, rootUri: string): Collectio
     .sort((a, b) => byName.compare(a.label, b.label));
 }
 
+// Folders of the phone's own that another shortcut already stands for: WhatsApp keeps nothing in Pictures any more.
+const setAside: Record<string, string[]> = { pictures: ["whatsapp"] };
+
+/** The names a standard folder leaves out while they hold nothing: its shortcut on the home screen is the way in. */
+export function setAsideNames(folderUri: string, rootUri: string): string[] {
+  const root = trimSlash(rootUri);
+  const folder = trimSlash(folderUri);
+  if (!folder.startsWith(`${root}/`)) return [];
+  return setAside[decodeText(folder.slice(root.length + 1)).toLowerCase()] ?? [];
+}
+
+/** Whether a folder is one its parent leaves out while empty. */
+export const isSetAside = (name: string, names: string[]) => names.includes(name.trim().toLowerCase());
+
+/**
+ * What a folder screen draws: the folder's own items with its gatherings among its folders, in alphabetical
+ * order, so a gathering sits and looks like any other folder. The files follow as they came.
+ */
+export function withPins<T extends { name: string; isFolder: boolean }>(entries: T[], pins: Collection[]): (T | Collection)[] {
+  if (pins.length === 0) return entries;
+  const files = entries.filter((entry) => !entry.isFolder);
+  const folders: (T | Collection)[] = [...entries.filter((entry) => entry.isFolder), ...pins];
+  const title = (item: T | Collection) => ("roots" in item ? item.label : item.name);
+  return [...folders.sort((a, b) => byName.compare(title(a), title(b))), ...files];
+}
+
+/** Whether a line of a folder screen is a gathering rather than an item of the folder. */
+export const isPin = (item: object): item is Collection => "roots" in item;
+
+/** An address as plain text, so two spellings of the same place compare equal: a route hands addresses over decoded. */
+export function plainAddress(uri: string): string {
+  return trimSlash(decodeText(uri));
+}
+
+/** Where a file sits in a list, however its address was spelled on the way; -1 when it is not there. */
+export function indexOfAddress(uris: string[], uri: string | undefined): number {
+  if (uri === undefined) return -1;
+  const exact = uris.indexOf(uri);
+  if (exact >= 0) return exact;
+  const wanted = plainAddress(uri);
+  return uris.findIndex((item) => plainAddress(item) === wanted);
+}
+
 function decodeText(text: string): string {
   try {
     return decodeURIComponent(text);
@@ -375,7 +418,7 @@ export function countLabel(items: number): string {
 
 /** A folder's line under its name: the space it takes with its number of items, or the number alone. */
 export const statsLabel = (stats: FolderStats) =>
-  stats.size === null ? countLabel(stats.items) : `${formatBytes(stats.size)} (${stats.items})`;
+  stats.size === null || (stats.items <= 0 && stats.size <= 0) ? countLabel(stats.items) : `${formatBytes(stats.size)} (${stats.items})`;
 
 export const isZip = (name: string) => extensionOf(name) === "zip";
 
@@ -519,3 +562,128 @@ export function trashedAt(id: string): number {
 
 /** The line under a file that is listed away from its folder: its size and the folder it sits in. */
 export const spreadLabel = (size: string | null, uri: string) => [size, nameFromUri(parentOf(uri))].filter(Boolean).join(" · ");
+
+// ---- The cleaning tools: what they look for and what they suggest, never what they delete by themselves. ----
+
+/** A file or folder a cleaning tool found. */
+export type Finding = { uri: string; name: string; isFolder: boolean; size: number; modified: number | null; pixels?: number };
+
+const MB = 1024 * 1024;
+const DAY = 86_400_000;
+
+/** The sizes the large-files tool filters by; the first is the smallest it ever looks for. */
+export const sizeSteps = [
+  { label: "50 MB", bytes: 50 * MB },
+  { label: "100 MB", bytes: 100 * MB },
+  { label: "500 MB", bytes: 500 * MB },
+  { label: "1 GB", bytes: 1024 * MB },
+] as const;
+
+/** How long a file has gone without a change, for the large-files tool; 0 takes every date. */
+export const ageSteps = [
+  { label: "Qualquer data", days: 0 },
+  { label: "3 meses", days: 90 },
+  { label: "6 meses", days: 180 },
+  { label: "1 ano", days: 365 },
+] as const;
+
+/** Whether a file is at least as large and as old as asked. A file with no date is never taken for old. */
+export function isLargeAndOld(file: { size: number; modified: number | null }, minSize: number, days: number, now: number): boolean {
+  if (file.size < minSize) return false;
+  return days === 0 || (file.modified !== null && now - file.modified >= days * DAY);
+}
+
+/** Files with the same content, or photos that look alike. */
+export type CopyGroup = { similar: boolean; items: Finding[] };
+
+/**
+ * The one worth keeping. Among photos that look alike: the one with the most pixels, then the heaviest, then the
+ * oldest. Among exact copies, which differ in nothing else: the oldest, then the one with the shortest name.
+ */
+export function bestCopy(group: CopyGroup): number {
+  const better = (a: Finding, b: Finding): number => {
+    if (group.similar) {
+      const pixels = (b.pixels ?? 0) - (a.pixels ?? 0);
+      if (pixels !== 0) return pixels;
+      if (b.size !== a.size) return b.size - a.size;
+    }
+    const age = (a.modified ?? Infinity) - (b.modified ?? Infinity);
+    if (Number.isFinite(age) && age !== 0) return age;
+    return a.name.length - b.name.length;
+  };
+  let best = 0;
+  group.items.forEach((item, index) => {
+    const current = group.items[best];
+    if (current && better(item, current) < 0) best = index;
+  });
+  return best;
+}
+
+/** The copies that can go while the best one stays. */
+export function spareCopies(group: CopyGroup): Finding[] {
+  const best = bestCopy(group);
+  return group.items.filter((_, index) => index !== best);
+}
+
+/** A group of copies in words. */
+export const copiesLabel = (group: CopyGroup) =>
+  group.similar ? `${group.items.length} fotos parecidas` : `${group.items.length} cópias iguais`;
+
+/** The space a choice frees, with the number of items: "3 itens · 12 MB". */
+export function freedLabel(items: { size: number }[]): string {
+  const count = items.length === 1 ? "1 item" : `${items.length} itens`;
+  return `${count} · ${formatBytes(items.reduce((total, item) => total + item.size, 0))}`;
+}
+
+/**
+ * What the leftovers tool takes for temporary and what it never touches. `skip` are top folders it does not
+ * enter: the apps' own folders and the trash. `keep` are the phone's own folders, never taken for empty.
+ */
+export const leftoverRules = {
+  skip: ["Android", TRASH_FOLDER],
+  keep: ["alarms", "audiobooks", "dcim", "documents", "download", "movies", "music", "notifications", "pictures", "podcasts", "recordings", "ringtones"],
+  endings: ["tmp", "temp", "crdownload", "part", "partial"],
+  files: [...junkNames],
+  folders: [".tmp", "tmp", ".temp", "temp", ".cache", "cache", ".thumbnails"],
+};
+
+/** A leftover: a folder with no file in it, or something temporary a program left behind. */
+export type Leftover = Finding & { kind: "empty" | "temp" };
+
+type Listed = { uri: string; name: string; isFolder: boolean; size: number };
+
+/**
+ * The leftovers under a folder, as the phone finds them. A folder counts as empty when it holds no file however
+ * deep, and only the topmost empty folder is told. `list` answers a folder's items, or null when it cannot be read.
+ */
+export function leftoversIn(rootUri: string, list: (uri: string) => Listed[] | null, rules = leftoverRules): Leftover[] {
+  const found: Leftover[] = [];
+  const deepSize = (uri: string): number =>
+    (list(uri) ?? []).reduce((total, item) => total + (item.isFolder ? deepSize(item.uri) : item.size), 0);
+  const visit = (uri: string, depth: number): boolean => {
+    const children = list(uri);
+    if (!children) return false;
+    let bare = true;
+    const bareInside: Listed[] = [];
+    for (const child of children) {
+      const lower = child.name.toLowerCase();
+      if (!child.isFolder) {
+        bare = false;
+        if (rules.files.includes(lower) || rules.endings.includes(extensionOf(lower))) found.push({ ...child, modified: null, kind: "temp" });
+        continue;
+      }
+      if (depth === 0 && rules.skip.includes(child.name)) bare = false;
+      else if (rules.folders.includes(lower)) {
+        bare = false;
+        found.push({ ...child, size: deepSize(child.uri), modified: null, kind: "temp" });
+      } else if (depth < 40 && visit(child.uri, depth + 1)) {
+        if (depth > 0 || !rules.keep.includes(lower)) bareInside.push(child);
+      } else bare = false;
+    }
+    if (bare && depth > 0) return true;
+    for (const child of bareInside) found.push({ ...child, size: 0, modified: null, kind: "empty" });
+    return false;
+  };
+  visit(trimSlash(rootUri), 0);
+  return found;
+}

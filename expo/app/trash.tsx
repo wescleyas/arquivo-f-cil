@@ -1,6 +1,6 @@
 import { Stack, useIsFocused } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ListRenderItem } from "react-native";
 import { Alert, FlatList, Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,18 +71,27 @@ export default function TrashScreen() {
   const version = useFoldersVersion();
   const root = useMemo(() => phoneRoot(), []);
   // Read again whenever a folder changes and each time the screen comes back.
-  const items = useMemo(() => listTrash(), [version, focused]);
+  const [items, setItems] = useState<Trashed[]>([]);
+  useEffect(() => {
+    if (!focused) return;
+    let live = true;
+    void listTrash().then((listed) => {
+      if (live) setItems(listed);
+    });
+    return () => {
+      live = false;
+    };
+  }, [version, focused]);
 
   const restore = useCallback(
     (item: Trashed) => {
-      try {
-        const folder = restoreTrashed(item);
-        success();
-        toast.show({ message: `${item.name} voltou para ${locationLabel(folder, root)}` });
-      } catch {
-        toast.show({ message: "Não foi possível restaurar. O local de origem pode estar protegido contra alterações." });
-      }
-      foldersChanged();
+      void restoreTrashed(item)
+        .then((folder) => {
+          success();
+          toast.show({ message: `${item.name} voltou para ${locationLabel(folder, root)}` });
+        })
+        .catch(() => toast.show({ message: "Não foi possível restaurar. O local de origem pode estar protegido pelo Android." }))
+        .finally(foldersChanged);
     },
     [root, toast],
   );
@@ -90,28 +99,26 @@ export default function TrashScreen() {
   const purge = useCallback(
     (item: Trashed) =>
       confirm(`Excluir ${item.name} de vez?`, "O item será apagado do aparelho. Não dá para desfazer.", "Excluir", () => {
-        try {
-          purgeTrashed(item);
-          impact();
-          toast.show({ message: `${item.name} excluído de vez` });
-        } catch {
-          toast.show({ message: "Não foi possível excluir este item" });
-        }
-        foldersChanged();
+        void purgeTrashed([item])
+          .then(() => {
+            impact();
+            toast.show({ message: `${item.name} excluído de vez` });
+          })
+          .catch(() => toast.show({ message: "Não foi possível excluir este item" }))
+          .finally(foldersChanged);
       }),
     [toast],
   );
 
   const empty = () =>
     confirm("Esvaziar a lixeira?", "Tudo o que está na lixeira será apagado do aparelho. Não dá para desfazer.", "Esvaziar", () => {
-      try {
-        emptyTrash();
-        impact();
-        toast.show({ message: "Lixeira esvaziada" });
-      } catch {
-        toast.show({ message: "Não foi possível esvaziar a lixeira" });
-      }
-      foldersChanged();
+      void emptyTrash()
+        .then(() => {
+          impact();
+          toast.show({ message: "Lixeira esvaziada" });
+        })
+        .catch(() => toast.show({ message: "Não foi possível esvaziar a lixeira" }))
+        .finally(foldersChanged);
     });
 
   const renderItem = useCallback<ListRenderItem<Trashed>>(

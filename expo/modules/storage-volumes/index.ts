@@ -21,8 +21,31 @@ type NativeVolumes = {
   spaceByKind?(root: string, groups: string[], skip: string): Promise<SpaceByKind>;
   // Missing in an installed app built before folders showed their size.
   folderStats?(path: string, deep: boolean, hidden: boolean): Promise<FolderStats>;
+  // Missing in an installed app built before the trash was kept here and the cleaning tools existed.
+  moveToTrash?(trash: string, paths: string[], origins: string[], now: number): Promise<string[]>;
+  listTrash?(trash: string): Promise<TrashListing>;
+  moveItem?(source: string, folder: string, name: string): Promise<string>;
+  removePaths?(paths: string[]): Promise<number>;
+  videoThumb?(path: string): Promise<string | null>;
+  stopScans?(): number;
+  findLarge?(root: string, minSize: number, limit: number, skip: string): Promise<Found>;
+  findDuplicates?(root: string, skip: string, images: string[]): Promise<{ groups: CopiesFound[] }>;
+  findLeftovers?(root: string, skip: string[], keep: string[], endings: string[], files: string[], folders: string[]): Promise<LeftoversFound>;
   addListener?(event: "onExtractProgress", listener: (progress: ExtractProgress) => void): { remove(): void };
+  addListener?(event: "onScanProgress", listener: (progress: ScanProgress) => void): { remove(): void };
 };
+
+/** What waits in the trash, as four lists of the same length. */
+export type TrashListing = { ids: string[]; paths: string[]; folders: boolean[]; origins: string[] };
+
+/** Files that are copies of each other, or photos that look alike, as lists of the same length. */
+export type CopiesFound = { similar: boolean; paths: string[]; sizes: number[]; modified: number[]; pixels: number[] };
+
+/** Empty folders ("empty") and temporary files and folders ("temp"), as lists of the same length. */
+export type LeftoversFound = { paths: string[]; kinds: string[]; folders: boolean[]; sizes: number[] };
+
+/** How far a search of the cleaning tools is: reading the folders, comparing files or comparing photos. */
+export type ScanProgress = { step: "files" | "copies" | "photos"; done: number; total: number };
 
 /** A folder's items in the order they are shown, as four lists of the same length. */
 export type Listing = { names: string[]; folders: boolean[]; sizes: number[]; modified: number[] };
@@ -122,4 +145,81 @@ export async function extractZipTo(
   } finally {
     subscription?.remove();
   }
+}
+
+/** Whether this install keeps the trash itself: moving into it, listing it, restoring and deleting for good. */
+export const trashAvailable = native?.moveToTrash != null && native.listTrash != null && native.moveItem != null && native.removePaths != null;
+
+/** Moves items into the trash, each beside a note of its origin. Answers the name each is kept under, empty when it failed. */
+export async function moveToTrashAt(trash: string, paths: string[], origins: string[], now: number): Promise<string[]> {
+  if (!native?.moveToTrash) throw new Error("unavailable");
+  return native.moveToTrash(trash, paths, origins, now);
+}
+
+export async function listTrashAt(trash: string): Promise<TrashListing> {
+  if (!native?.listTrash) throw new Error("unavailable");
+  return native.listTrash(trash);
+}
+
+/** Moves an item into a folder, made again when it is gone, never over another. Answers where it sits now. */
+export async function moveItemTo(source: string, folder: string, name: string): Promise<string> {
+  if (!native?.moveItem) throw new Error("unavailable");
+  return native.moveItem(source, folder, name);
+}
+
+/** Deletes files and folders for good, off the screen's thread. Answers how many went. */
+export async function removePathsAt(paths: string[]): Promise<number> {
+  if (!native?.removePaths) throw new Error("unavailable");
+  return native.removePaths(paths);
+}
+
+/** Whether this install makes and keeps the small pictures of videos itself. */
+export const thumbAvailable = native?.videoThumb != null;
+
+/** The address of a video's small picture, made once and kept; null when none can be made. */
+export async function videoThumbOf(path: string): Promise<string | null> {
+  try {
+    return (await native?.videoThumb?.(path)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this install has the cleaning tools. */
+export const toolsAvailable = native?.findLarge != null && native.findDuplicates != null && native.findLeftovers != null;
+
+/** Tells every search of the tools under way to give up: nobody is waiting for it. */
+export function stopScans(): void {
+  try {
+    native?.stopScans?.();
+  } catch {
+    // The search ends by itself.
+  }
+}
+
+async function scanning<T>(run: () => Promise<T>, onProgress?: (progress: ScanProgress) => void): Promise<T> {
+  const subscription = onProgress ? native?.addListener?.("onScanProgress", onProgress) : undefined;
+  try {
+    return await run();
+  } finally {
+    subscription?.remove();
+  }
+}
+
+export async function findLargeAt(root: string, minSize: number, limit: number, skip: string): Promise<Found> {
+  const find = native?.findLarge;
+  if (!find) throw new Error("unavailable");
+  return find(root, minSize, limit, skip);
+}
+
+export async function findDuplicatesAt(root: string, skip: string, images: string[], onProgress?: (progress: ScanProgress) => void): Promise<CopiesFound[]> {
+  const find = native?.findDuplicates;
+  if (!find) throw new Error("unavailable");
+  return (await scanning(() => find(root, skip, images), onProgress)).groups;
+}
+
+export async function findLeftoversAt(root: string, rules: { skip: string[]; keep: string[]; endings: string[]; files: string[]; folders: string[] }): Promise<LeftoversFound> {
+  const find = native?.findLeftovers;
+  if (!find) throw new Error("unavailable");
+  return find(root, rules.skip, rules.keep, rules.endings, rules.files, rules.folders);
 }
