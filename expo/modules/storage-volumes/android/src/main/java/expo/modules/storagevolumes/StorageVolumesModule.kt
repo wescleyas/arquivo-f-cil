@@ -15,15 +15,21 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import android.util.Size
 import androidx.core.content.FileProvider
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -50,7 +56,40 @@ private class Look(val file: File, val time: Long) {
   var pixels = 0L
   var ratio = 0f
   var seen = false
+  /** The photo as a board of GRAY by GRAY shades, compared piece by piece with another photo's. */
+  var gray: ByteArray? = null
 }
+
+/** What an earlier search learned about a file, good for as long as its size and date stay what they were. */
+private class Known(val size: Long, val time: Long) {
+  @Volatile var sample: String? = null
+  @Volatile var whole: String? = null
+  /** 0 for a photo not looked at yet, 1 for one that can be compared, 2 for one that cannot. */
+  @Volatile var looked = 0
+  @Volatile var hash = 0L
+  @Volatile var pixels = 0L
+  @Volatile var ratio = 0f
+  @Volatile var gray: ByteArray? = null
+  @Volatile var used = false
+}
+
+/** A file that has the size of another one, with what is known about it. */
+private class Twin(val file: File, val size: Long, val known: Known)
+
+/** The side of the board of shades two photos are compared on. */
+private const val GRAY = 16
+
+/** How much of the beginning, the middle and the end of a file is read before the whole file is. */
+private const val SAMPLE = 64L * 1024L
+
+/** How far one piece of two photos may differ, and how far the photos may differ as a whole, in shades of 255. */
+private const val PIECE_LIMIT = 12
+private const val PHOTO_LIMIT = 5
+
+private const val KNOWN_VERSION = 1
+
+/** What the folder of a trash being emptied is called while its contents are deleted. */
+private const val LEAVING = "-apagando-"
 
 /**
  * Tells JS where the phone's own memory sits. It also reports and asks for the "all files" access that lets
@@ -68,6 +107,12 @@ class StorageVolumesModule : Module() {
   private val tools: ExecutorService = Executors.newSingleThreadExecutor()
   private val scans = AtomicInteger(0)
   @Volatile private var lastProgress = 0L
+
+  // What the search for copies learned last time, kept between searches: a file that did not change is not read again.
+  private var known: ConcurrentHashMap<String, Known>? = null
+
+  // A trash being emptied is deleted here, after the screen already has its answer.
+  private val erasing: ExecutorService = Executors.newSingleThreadExecutor()
 
   // The small pictures of videos are made two at a time, the last one asked for first: what is on screen now
   // comes before what was scrolled past.
@@ -126,6 +171,10 @@ class StorageVolumesModule : Module() {
       answer(quick, promise) { moveToTrash(trash, paths, origins, now.toLong()) }
     }
 
+    AsyncFunction("emptyTrash") { trash: String, promise: Promise ->
+      answer(quick, promise) { emptyTrash(trash) }
+    }
+
     AsyncFunction("listTrash") { trash: String, promise: Promise ->
       answer(quick, promise) { listTrash(trash) }
     }
@@ -135,7 +184,7 @@ class StorageVolumesModule : Module() {
     }
 
     AsyncFunction("removePaths") { paths: List<String>, promise: Promise ->
-      answer(quick, promise) { paths.count { File(it).deleteRecursively() } }
+      answer(quick, promise) { erase(paths.map { File(it) }) }
     }
 
     AsyncFunction("videoThumb") { path: String, promise: Promise ->
@@ -406,6 +455,7 @@ class StorageVolumesModule : Module() {
   /** What waits in the trash: the name each item is kept under, where it sits now and where it came from. */
   private fun listTrash(trash: String): Map<String, Any?> {
     val bin = File(trash)
+    finishEmptying(bin, emptyList())
     val ids = ArrayList<String>()
     val paths = ArrayList<String>()
     val folders = ArrayList<Boolean>()
@@ -428,6 +478,58 @@ class StorageVolumesModule : Module() {
       )
     }
     return mapOf("ids" to ids, "paths" to paths, "folders" to folders, "origins" to origins)
+  }
+
+  /**
+   * Deletes items for good, several at a time: what is inside each folder goes on threads of its own, so a
+   * trash full of items does not wait for one after the other. Answers how many of the items went.
+   */
+  private fun erase(items: List<File>): Int {
+    val parts = items.flatMap { if (it.isDirectory) it.listFiles()?.toList() ?: emptyList() else emptyList() }
+    if (parts.size > 1) {
+      val pool = Executors.newFixedThreadPool(4)
+      try {
+        pool.invokeAll(parts.map { part -> Callable { part.deleteRecursively() } })
+      } finally {
+        pool.shutdownNow()
+      }
+    }
+    return items.count { it.deleteRecursively() }
+  }
+
+  /** Deletes, away from the screen, the given folders and whatever an emptying that was cut short left behind. */
+  private fun finishEmptying(bin: File, more: List<File>) {
+    val left = bin.parentFile?.listFiles { file -> file.name.startsWith(bin.name + LEAVING) }?.toList() ?: emptyList()
+    val all = (more + left).distinctBy { it.path }
+    if (all.isEmpty()) {
+      return
+    }
+    erasing.execute {
+      try {
+        erase(all)
+      } catch (error: Throwable) {
+        // What could not be deleted now goes the next time the trash is opened.
+      }
+    }
+  }
+
+  /**
+   * Empties the trash at once: its folder is taken out of the way under another name, which takes no time
+   * however much it holds, and its contents are deleted after the answer is given.
+   */
+  private fun emptyTrash(trash: String): Boolean {
+    val bin = File(trash)
+    if (!bin.exists()) {
+      finishEmptying(bin, emptyList())
+      return true
+    }
+    val aside = File(bin.parentFile, bin.name + LEAVING + System.currentTimeMillis())
+    if (bin.renameTo(aside)) {
+      finishEmptying(bin, listOf(aside))
+      return true
+    }
+    erase(listOf(bin))
+    return !bin.exists()
   }
 
   /**
@@ -597,7 +699,7 @@ class StorageVolumesModule : Module() {
   private fun digest(file: File, limit: Long, scan: Int): String? {
     return try {
       val sha = MessageDigest.getInstance("SHA-256")
-      val buffer = ByteArray(256 * 1024)
+      val buffer = ByteArray(1024 * 1024)
       var left = limit
       var rounds = 0
       FileInputStream(file).use { input ->
@@ -607,7 +709,7 @@ class StorageVolumesModule : Module() {
           sha.update(buffer, 0, read)
           left -= read
           rounds += 1
-          if (rounds % 32 == 0) live(scan)
+          if (rounds % 8 == 0) live(scan)
         }
       }
       hex(sha.digest())
@@ -626,29 +728,194 @@ class StorageVolumesModule : Module() {
     )
   }
 
-  /**
-   * Looks at a photo small enough to compare: each of its 64 bits says whether a point is brighter than the one
-   * to its right. Photos with almost nothing in them are left out, since they would all look alike.
-   */
-  private fun look(look: Look) {
+  /** The SHA-256 of a file's beginning, middle and end, or of all of it when it is no longer than that. */
+  private fun sample(file: File, size: Long): String? {
+    return try {
+      val sha = MessageDigest.getInstance("SHA-256")
+      val buffer = ByteArray(SAMPLE.toInt())
+      RandomAccessFile(file, "r").use { input ->
+        if (size <= SAMPLE * 3) {
+          while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            sha.update(buffer, 0, read)
+          }
+        } else {
+          for (start in longArrayOf(0L, (size - SAMPLE) / 2, size - SAMPLE)) {
+            input.seek(start)
+            input.readFully(buffer)
+            sha.update(buffer)
+          }
+        }
+      }
+      hex(sha.digest())
+    } catch (error: IOException) {
+      null
+    }
+  }
+
+  private fun knownFile(): File? {
+    val context = appContext.reactContext ?: return null
+    return File(context.cacheDir, "copias-conhecidas.bin")
+  }
+
+  /** What earlier searches learned, read once from where it is kept; nothing when it cannot be read. */
+  private fun loadKnown(): ConcurrentHashMap<String, Known> {
+    known?.let { return it }
+    val map = ConcurrentHashMap<String, Known>()
     try {
-      val path = look.file.path
+      val file = knownFile()
+      if (file != null && file.isFile) {
+        DataInputStream(BufferedInputStream(FileInputStream(file), 1 shl 16)).use { input ->
+          if (input.readInt() == KNOWN_VERSION) {
+            repeat(input.readInt()) {
+              val path = input.readUTF()
+              val item = Known(input.readLong(), input.readLong())
+              item.sample = input.readUTF().ifEmpty { null }
+              item.whole = input.readUTF().ifEmpty { null }
+              item.looked = input.readByte().toInt()
+              if (item.looked == 1) {
+                item.hash = input.readLong()
+                item.pixels = input.readLong()
+                item.ratio = input.readFloat()
+                val gray = ByteArray(GRAY * GRAY)
+                input.readFully(gray)
+                item.gray = gray
+              }
+              map[path] = item
+            }
+          }
+        }
+      }
+    } catch (error: Exception) {
+      map.clear()
+    }
+    known = map
+    return map
+  }
+
+  /** Keeps what this search used for the next one, and lets go of the files that are no longer there. */
+  private fun saveKnown(map: ConcurrentHashMap<String, Known>) {
+    try {
+      map.entries.removeIf { !it.value.used || it.key.length > 4000 }
+      val file = knownFile() ?: return
+      val draft = File(file.path + ".parte")
+      val kept = map.entries.toList()
+      DataOutputStream(BufferedOutputStream(FileOutputStream(draft), 1 shl 16)).use { output ->
+        output.writeInt(KNOWN_VERSION)
+        output.writeInt(kept.size)
+        for ((path, item) in kept) {
+          val gray = item.gray
+          val looked = if (item.looked == 1 && (gray == null || gray.size != GRAY * GRAY)) 0 else item.looked
+          output.writeUTF(path)
+          output.writeLong(item.size)
+          output.writeLong(item.time)
+          output.writeUTF(item.sample ?: "")
+          output.writeUTF(item.whole ?: "")
+          output.writeByte(looked)
+          if (looked == 1 && gray != null) {
+            output.writeLong(item.hash)
+            output.writeLong(item.pixels)
+            output.writeFloat(item.ratio)
+            output.write(gray)
+          }
+        }
+      }
+      if (!draft.renameTo(file)) {
+        draft.delete()
+      }
+    } catch (error: Exception) {
+      // The next search simply reads the files again.
+    }
+  }
+
+  private fun knownOf(map: ConcurrentHashMap<String, Known>, file: File, size: Long, time: Long): Known {
+    val kept = map[file.path]
+    val item = if (kept != null && kept.size == size && kept.time == time) kept else Known(size, time).also { map[file.path] = it }
+    item.used = true
+    return item
+  }
+
+  /** Does the same work on many items at once, on a few threads, telling the screen how far it is. */
+  private fun <T> together(threads: Int, scan: Int, step: String, items: List<T>, work: (T) -> Unit) {
+    if (items.isEmpty()) {
+      return
+    }
+    val pool = Executors.newFixedThreadPool(threads)
+    try {
+      val done = AtomicInteger(0)
+      pool.invokeAll(
+        items.map { item ->
+          Callable {
+            if (scans.get() == scan) {
+              try {
+                work(item)
+              } catch (error: Stopped) {
+                // The search was told to stop: the caller notices right after.
+              }
+            }
+            progress(scan, step, done.incrementAndGet(), items.size)
+          }
+        }
+      )
+    } finally {
+      pool.shutdownNow()
+    }
+    live(scan)
+  }
+
+  /**
+   * Looks at a photo small enough to compare. Each of 64 bits says whether a point is brighter than the one to
+   * its right, and a board of GRAY by GRAY shades keeps where the light and the dark are. The small picture a
+   * camera stores inside the photo is used when there is one, which spares opening the photo itself. Photos
+   * with almost nothing in them are left out, since they would all look alike.
+   */
+  private fun look(file: File, known: Known) {
+    try {
+      val path = file.path
       val bounds = BitmapFactory.Options()
       bounds.inJustDecodeBounds = true
       BitmapFactory.decodeFile(path, bounds)
       val width = bounds.outWidth
       val height = bounds.outHeight
       if (width <= 0 || height <= 0) {
+        known.looked = 2
         return
       }
-      val options = BitmapFactory.Options()
-      var sample = 1
-      while (minOf(width, height) / (sample * 2) >= 32) {
-        sample *= 2
+      var decoded: Bitmap? = null
+      val ending = file.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+      if (ending == "jpg" || ending == "jpeg") {
+        try {
+          val inside = android.media.ExifInterface(path).thumbnail
+          if (inside != null) {
+            val small = BitmapFactory.decodeByteArray(inside, 0, inside.size)
+            // A stored picture of another shape was cut or padded by the camera: the photo itself is read.
+            if (small != null && small.width >= 64 && small.height >= 64 &&
+              abs(small.width.toFloat() / small.height.toFloat() - width.toFloat() / height.toFloat()) <= 0.02f
+            ) {
+              decoded = small
+            } else {
+              small?.recycle()
+            }
+          }
+        } catch (error: Throwable) {
+          decoded = null
+        }
       }
-      options.inSampleSize = sample
-      options.inPreferredConfig = Bitmap.Config.RGB_565
-      val decoded = BitmapFactory.decodeFile(path, options) ?: return
+      if (decoded == null) {
+        val options = BitmapFactory.Options()
+        var sample = 1
+        while (minOf(width, height) / (sample * 2) >= 64) {
+          sample *= 2
+        }
+        options.inSampleSize = sample
+        options.inPreferredConfig = Bitmap.Config.RGB_565
+        decoded = BitmapFactory.decodeFile(path, options)
+      }
+      if (decoded == null) {
+        known.looked = 2
+        return
+      }
       val small = Bitmap.createScaledBitmap(decoded, 9, 8, true)
       var hash = 0L
       for (y in 0 until 8) {
@@ -659,18 +926,27 @@ class StorageVolumesModule : Module() {
           left = right
         }
       }
+      val board = Bitmap.createScaledBitmap(decoded, GRAY, GRAY, true)
+      val points = IntArray(GRAY * GRAY)
+      board.getPixels(points, 0, GRAY, 0, 0, GRAY, GRAY)
+      val shades = ByteArray(GRAY * GRAY) { gray(points[it]).toByte() }
       if (small !== decoded) {
         small.recycle()
+      }
+      if (board !== decoded) {
+        board.recycle()
       }
       decoded.recycle()
       val detail = java.lang.Long.bitCount(hash)
       if (detail < 6 || detail > 58) {
+        known.looked = 2
         return
       }
-      look.hash = hash
-      look.pixels = width.toLong() * height.toLong()
-      look.ratio = width.toFloat() / height.toFloat()
-      look.seen = true
+      known.hash = hash
+      known.pixels = width.toLong() * height.toLong()
+      known.ratio = width.toFloat() / height.toFloat()
+      known.gray = shades
+      known.looked = 1
     } catch (error: Throwable) {
       // A photo that cannot be read, or is too big to open, is simply not compared.
     }
@@ -681,11 +957,50 @@ class StorageVolumesModule : Module() {
   }
 
   /**
+   * Whether two photos show the same thing the same way. They must have the same shape and the same pattern of
+   * light, and then no piece of one may differ from the same piece of the other: a person who moved, changed
+   * pose or left changes a piece of the photo, and the two are no longer taken for the same. A photo that is
+   * only a little lighter or darker than the other still counts.
+   */
+  private fun alike(first: Look, second: Look): Boolean {
+    if (abs(first.ratio - second.ratio) > 0.02f || java.lang.Long.bitCount(first.hash xor second.hash) > 5) {
+      return false
+    }
+    val one = first.gray ?: return false
+    val other = second.gray ?: return false
+    var light = 0
+    for (index in 0 until GRAY * GRAY) {
+      light += (one[index].toInt() and 0xFF) - (other[index].toInt() and 0xFF)
+    }
+    val shift = light / (GRAY * GRAY)
+    var whole = 0
+    for (row in 0 until GRAY step 2) {
+      for (column in 0 until GRAY step 2) {
+        var piece = 0
+        for (index in intArrayOf(row * GRAY + column, row * GRAY + column + 1, (row + 1) * GRAY + column, (row + 1) * GRAY + column + 1)) {
+          piece += abs((one[index].toInt() and 0xFF) - (other[index].toInt() and 0xFF) - shift)
+        }
+        if (piece > PIECE_LIMIT * 4) {
+          return false
+        }
+        whole += piece
+      }
+    }
+    return whole <= PHOTO_LIMIT * GRAY * GRAY
+  }
+
+  /**
    * The files of the memory that exist more than once. Exact copies are told by content: files of the same size
-   * are compared by the SHA-256 of their beginning and then of the whole file. Photos that look alike are told
-   * among the photos of one folder taken within minutes of each other, such as bursts and repeated screenshots.
+   * are compared by the SHA-256 of their beginning, middle and end, and the ones still equal by that of the whole
+   * file, several files at a time. Photos that look alike are told among the photos of one folder taken within
+   * minutes of each other, such as bursts and repeated screenshots. What is learned about a file is kept, so the
+   * next search reads only what is new or changed.
    */
   private fun findDuplicates(root: String, skip: String, images: Set<String>, scan: Int): Map<String, Any?> {
+    val map = loadKnown()
+    for (item in map.values) {
+      item.used = false
+    }
     val bySize = HashMap<Long, ArrayList<File>>()
     val photos = ArrayList<File>()
     val pending = ArrayDeque<File>()
@@ -716,35 +1031,41 @@ class StorageVolumesModule : Module() {
       progress(scan, "files", read, 0)
     }
 
+    val cores = Runtime.getRuntime().availableProcessors()
     val groups = ArrayList<Map<String, Any?>>()
     val copies = HashSet<String>()
-    val start = 64L * 1024L
-    val sameSize = bySize.values.filter { it.size > 1 }
-    val total = sameSize.sumOf { it.size }
-    var done = 0
-    for (files in sameSize) {
-      live(scan)
-      for ((beginning, alike) in files.groupBy { digest(it, start, scan) }) {
-        if (beginning == null || alike.size < 2) {
+    val twins = bySize.entries.filter { it.value.size > 1 }.map { entry ->
+      entry.value.map { Twin(it, entry.key, knownOf(map, it, entry.key, it.lastModified())) }
+    }
+    live(scan)
+    together(4, scan, "copies", twins.flatten().filter { it.known.sample == null }) { twin ->
+      val start = sample(twin.file, twin.size)
+      twin.known.sample = start
+      if (twin.size <= SAMPLE * 3) {
+        twin.known.whole = start
+      }
+    }
+    // Only files equal in size and in their three pieces are read from end to end, the largest last.
+    val sameStart = twins.flatMap { files ->
+      files.filter { it.known.sample != null }.groupBy { it.known.sample }.values.filter { it.size > 1 }
+    }
+    together(3, scan, "verify", sameStart.flatten().filter { it.known.whole == null }.sortedBy { it.size }) { twin ->
+      twin.known.whole = digest(twin.file, Long.MAX_VALUE, scan)
+    }
+    for (alike in sameStart) {
+      for (equal in alike.filter { it.known.whole != null }.groupBy { it.known.whole }.values) {
+        if (equal.size < 2) {
           continue
         }
-        val whole = if (alike[0].length() <= start) mapOf(beginning to alike) else alike.groupBy { digest(it, Long.MAX_VALUE, scan) }
-        for ((content, equal) in whole) {
-          if (content == null || equal.size < 2) {
-            continue
-          }
-          groups.add(copyGroup(false, equal, null))
-          equal.forEach { copies.add(it.path) }
-        }
+        groups.add(copyGroup(false, equal.map { it.file }, null))
+        equal.forEach { copies.add(it.file.path) }
       }
-      done += files.size
-      progress(scan, "copies", done, total)
     }
 
     // Photos that are not copies of anything, beside another photo of the same folder taken within minutes.
     val window = 5L * 60L * 1000L
     val folders = ArrayList<List<Look>>()
-    val toSee = ArrayList<Look>()
+    val toSee = ArrayList<Pair<Look, Known>>()
     for (files in photos.filter { !copies.contains(it.path) }.groupBy { it.parent ?: "" }.values) {
       if (files.size < 2) {
         continue
@@ -756,53 +1077,51 @@ class StorageVolumesModule : Module() {
       }
       if (near.size > 1) {
         folders.add(near)
-        toSee.addAll(near)
+        near.forEach { toSee.add(Pair(it, knownOf(map, it.file, it.file.length(), it.time))) }
       }
-    }
-    val readers = Executors.newFixedThreadPool(3)
-    try {
-      val seen = AtomicInteger(0)
-      readers.invokeAll(
-        toSee.map { item ->
-          Callable {
-            if (scans.get() == scan) {
-              look(item)
-            }
-            progress(scan, "photos", seen.incrementAndGet(), toSee.size)
-          }
-        }
-      )
-    } finally {
-      readers.shutdownNow()
     }
     live(scan)
-    for (near in folders) {
-      val parent = IntArray(near.size) { it }
-      fun rootOf(index: Int): Int {
-        var at = index
-        while (parent[at] != at) {
-          at = parent[at]
-        }
-        return at
+    together(cores.coerceIn(2, 6), scan, "photos", toSee.filter { it.second.looked == 0 }) { (item, facts) ->
+      look(item.file, facts)
+    }
+    for ((item, facts) in toSee) {
+      if (facts.looked == 1) {
+        item.hash = facts.hash
+        item.pixels = facts.pixels
+        item.ratio = facts.ratio
+        item.gray = facts.gray
+        item.seen = true
       }
-      for (first in near.indices) {
-        if (!near[first].seen) {
+    }
+    saveKnown(map)
+    live(scan)
+    for (near in folders) {
+      // Each photo joins the first photo it looks like, never a chain of photos that drift away from it.
+      val clusters = ArrayList<ArrayList<Look>>()
+      for (item in near) {
+        if (!item.seen) {
           continue
         }
-        var second = first + 1
-        while (second < near.size && near[second].time - near[first].time <= window) {
-          if (near[second].seen &&
-            java.lang.Long.bitCount(near[first].hash xor near[second].hash) <= 6 &&
-            abs(near[first].ratio - near[second].ratio) <= 0.02f
-          ) {
-            parent[rootOf(second)] = rootOf(first)
+        var home: ArrayList<Look>? = null
+        for (position in clusters.indices.reversed()) {
+          val cluster = clusters[position]
+          if (item.time - cluster[0].time > window) {
+            break
           }
-          second += 1
+          if (alike(cluster[0], item)) {
+            home = cluster
+            break
+          }
+        }
+        if (home == null) {
+          clusters.add(arrayListOf(item))
+        } else {
+          home.add(item)
         }
       }
-      for (cluster in near.indices.filter { near[it].seen }.groupBy { rootOf(it) }.values) {
+      for (cluster in clusters) {
         if (cluster.size > 1) {
-          groups.add(copyGroup(true, cluster.map { near[it].file }, cluster.map { near[it].pixels }))
+          groups.add(copyGroup(true, cluster.map { it.file }, cluster.map { it.pixels }))
         }
       }
     }

@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ListRenderItem } from "react-native";
 import { FlatList, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,12 +13,13 @@ import { useToastClearance } from "@/components/ui/Toast";
 import { toolOf, type ScanProgress, type Section } from "@/lib/cleanup";
 import { detailsRoute } from "@/lib/details-route";
 import { kindSymbols } from "@/lib/file-symbols";
-import { ageSteps, formatBytes, freedLabel, hasPreview, isLargeAndOld, kindOf, parentOf, shortDate, shortTime, sizeSteps, spreadLabel, type Finding } from "@/lib/files";
+import { ageSteps, findingsToView, formatBytes, freedLabel, hasPreview, isLargeAndOld, kindOf, parentOf, shortDate, shortTime, sizeSteps, spreadLabel, type Finding } from "@/lib/files";
 import { tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { space, useKindColors, useThemeColors } from "@/lib/theme";
 import { useCleanup } from "@/lib/use-cleanup";
 import { useRemove } from "@/lib/use-remove";
+import { setViewerMarks, showInViewer } from "@/lib/viewer-list";
 
 /** A line of the list: the title of a block of findings, or one finding. */
 type Row = { key: string; section: Section; item?: Finding };
@@ -29,7 +30,8 @@ const ageOptions = ageSteps.map((step) => ({ label: step.label, value: step.days
 const progressLine = (progress: ScanProgress | null) => {
   if (!progress || progress.step === "files") return "Lendo as pastas do celular…";
   const far = progress.total > 0 ? ` ${progress.done} de ${progress.total}` : "";
-  return progress.step === "copies" ? `Comparando o conteúdo dos arquivos…${far}` : `Comparando as fotos…${far}`;
+  if (progress.step === "copies") return `Comparando o conteúdo dos arquivos…${far}`;
+  return progress.step === "verify" ? `Confirmando as cópias…${far}` : `Comparando as fotos…${far}`;
 };
 
 const emptyLines = {
@@ -38,10 +40,25 @@ const emptyLines = {
   leftovers: "Nenhuma pasta vazia nem arquivo temporário foi encontrado.",
 };
 
-const FindingRow = ({ item, best, chosen, dated, onToggle, onDetails }: { item: Finding; best: boolean; chosen: boolean; dated: boolean; onToggle: (item: Finding) => void; onDetails: (item: Finding) => void }) => {
+type FindingRowProps = {
+  item: Finding;
+  best: boolean;
+  chosen: boolean;
+  dated: boolean;
+  onToggle: (item: Finding) => void;
+  /** Opens a photo or a video to be looked at; other items have nothing to show and are marked by a tap. */
+  onView: (item: Finding) => void;
+  onDetails: (item: Finding) => void;
+};
+
+const FindingRow = ({ item, best, chosen, dated, onToggle, onView, onDetails }: FindingRowProps) => {
   const kindColors = useKindColors();
   const kind = kindOf(item.name, item.isFolder);
-  const preview = useMemo(() => (!item.isFolder && hasPreview(item.name) ? { uri: item.uri, video: kind === "video" } : undefined), [item, kind]);
+  const viewable = !item.isFolder && hasPreview(item.name);
+  const preview = useMemo(
+    () => (viewable ? (item.preview ? { uri: item.preview, video: false } : { uri: item.uri, video: kind === "video" }) : undefined),
+    [item, kind, viewable],
+  );
   return (
     <ItemRow
       symbol={kindSymbols[kind]}
@@ -51,11 +68,21 @@ const FindingRow = ({ item, best, chosen, dated, onToggle, onDetails }: { item: 
       subtitle={spreadLabel(item.isFolder && item.size === 0 ? "Vazia" : formatBytes(item.size), item.uri)}
       meta={best ? "Manter" : dated && item.modified ? shortDate(item.modified) : null}
       metaNote={!best && dated && item.modified ? shortTime(item.modified) : null}
-      label={`${chosen ? "Desmarcar" : "Marcar"} ${item.name}`}
+      label={viewable ? `Ver ${item.name}` : `${chosen ? "Desmarcar" : "Marcar"} ${item.name}`}
       selected={chosen}
-      onPress={() => onToggle(item)}
+      onPress={() => (viewable ? onView(item) : onToggle(item))}
       onLongPress={() => onDetails(item)}
-      trailing={<SelectMark selected={chosen} />}
+      trailing={
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: chosen }}
+          accessibilityLabel={`${chosen ? "Desmarcar" : "Marcar"} ${item.name}`}
+          onPress={() => onToggle(item)}
+          className="min-h-[44px] min-w-[44px] items-center justify-center active:opacity-60"
+        >
+          <SelectMark selected={chosen} />
+        </Pressable>
+      }
     />
   );
 };
@@ -112,6 +139,24 @@ export default function CleanupScreen() {
     },
     [choose, chosen],
   );
+  // The viewer marks and unmarks the file it shows: it is told what is marked and how to change it.
+  const toggleUri = useCallback(
+    (uri: string) => {
+      if (chosen.has(uri)) choose([], [uri]);
+      else choose([uri]);
+    },
+    [choose, chosen],
+  );
+  useEffect(() => setViewerMarks(chosen, toggleUri), [chosen, toggleUri]);
+  useEffect(() => () => setViewerMarks(new Set(), null), []);
+  // A photo or a video opens among the others of its block, so copies are compared by swiping from one to the next.
+  const view = useCallback(
+    (item: Finding, among: Finding[]) => {
+      showInViewer(findingsToView(among));
+      router.push({ pathname: "/viewer", params: { uri: item.uri, list: "1" } });
+    },
+    [router],
+  );
   const details = useCallback(
     (item: Finding) => router.push(detailsRoute({ ...item, details: () => ({ size: item.size, modified: item.modified }) }, parentOf(item.uri))),
     [router],
@@ -121,7 +166,7 @@ export default function CleanupScreen() {
     ({ item: row }) => {
       const { section, item } = row;
       if (item) {
-        return <FindingRow item={item} best={section.best === item.uri} chosen={chosen.has(item.uri)} dated={large} onToggle={toggle} onDetails={details} />;
+        return <FindingRow item={item} best={section.best === item.uri} chosen={chosen.has(item.uri)} dated={large} onToggle={toggle} onView={(found) => view(found, section.items)} onDetails={details} />;
       }
       // Copies keep their best one; any other block is taken or left whole.
       const spare = section.items.filter((found) => found.uri !== section.best).map((found) => found.uri);
@@ -138,7 +183,7 @@ export default function CleanupScreen() {
         />
       );
     },
-    [choose, chosen, details, large, toggle],
+    [choose, chosen, details, large, toggle, view],
   );
 
   const filters = large ? (
@@ -212,7 +257,7 @@ export default function CleanupScreen() {
       />
       {state.status === "ready" && rows.length > 0 ? (
         <RemoveBar
-          line={picked.length > 0 ? freedLabel(picked) : "Toque nos itens que podem sair"}
+          line={picked.length > 0 ? freedLabel(picked) : tool.key === "leftovers" ? "Marque o que pode sair" : "Toque para ver · marque o que pode sair"}
           busy={busy}
           enabled={picked.length > 0}
           onRemove={() => {

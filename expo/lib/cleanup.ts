@@ -58,7 +58,7 @@ const LARGE_LIMIT = 1000;
 function exampleFiles(root: string): Finding[] {
   return exampleFind({ roots: [root], extensions: [], query: "", hidden: false, order: "size", limit: Number.MAX_SAFE_INTEGER, skip: TRASH_FOLDER }).map((entry) => {
     const details = entry.details?.();
-    return { uri: entry.uri, name: entry.name, isFolder: false, size: details?.size ?? 0, modified: details?.modified ?? null };
+    return { uri: entry.uri, name: entry.name, isFolder: false, size: details?.size ?? 0, modified: details?.modified ?? null, preview: entry.preview };
   });
 }
 

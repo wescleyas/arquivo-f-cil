@@ -26,6 +26,8 @@ type NativeVolumes = {
   listTrash?(trash: string): Promise<TrashListing>;
   moveItem?(source: string, folder: string, name: string): Promise<string>;
   removePaths?(paths: string[]): Promise<number>;
+  // Missing in an installed app built before the trash was emptied at once.
+  emptyTrash?(trash: string): Promise<boolean>;
   videoThumb?(path: string): Promise<string | null>;
   stopScans?(): number;
   findLarge?(root: string, minSize: number, limit: number, skip: string): Promise<Found>;
@@ -44,8 +46,8 @@ export type CopiesFound = { similar: boolean; paths: string[]; sizes: number[]; 
 /** Empty folders ("empty") and temporary files and folders ("temp"), as lists of the same length. */
 export type LeftoversFound = { paths: string[]; kinds: string[]; folders: boolean[]; sizes: number[] };
 
-/** How far a search of the cleaning tools is: reading the folders, comparing files or comparing photos. */
-export type ScanProgress = { step: "files" | "copies" | "photos"; done: number; total: number };
+/** How far a search of the cleaning tools is: reading the folders, comparing files, reading the likely copies whole or comparing photos. */
+export type ScanProgress = { step: "files" | "copies" | "verify" | "photos"; done: number; total: number };
 
 /** A folder's items in the order they are shown, as four lists of the same length. */
 export type Listing = { names: string[]; folders: boolean[]; sizes: number[]; modified: number[] };
@@ -171,6 +173,15 @@ export async function moveItemTo(source: string, folder: string, name: string): 
 export async function removePathsAt(paths: string[]): Promise<number> {
   if (!native?.removePaths) throw new Error("unavailable");
   return native.removePaths(paths);
+}
+
+/** Empties the trash at once; its contents are deleted after the answer. Falls back to deleting it while waiting. */
+export async function emptyTrashAt(trash: string): Promise<void> {
+  if (native?.emptyTrash) {
+    if (!(await native.emptyTrash(trash))) throw new Error("failed");
+    return;
+  }
+  await removePathsAt([trash]);
 }
 
 /** Whether this install makes and keeps the small pictures of videos itself. */

@@ -573,7 +573,19 @@ export const spreadLabel = (size: string | null, uri: string) => [size, nameFrom
 // ---- The cleaning tools: what they look for and what they suggest, never what they delete by themselves. ----
 
 /** A file or folder a cleaning tool found. */
-export type Finding = { uri: string; name: string; isFolder: boolean; size: number; modified: number | null; pixels?: number };
+export type Finding = { uri: string; name: string; isFolder: boolean; size: number; modified: number | null; pixels?: number; preview?: string };
+
+/** The findings that can be looked at before they are removed: the photos and videos, as the viewer takes them. */
+export const findingsToView = (items: Finding[]): Entry[] =>
+  items
+    .filter((item) => !item.isFolder && hasPreview(item.name))
+    .map((item) => ({
+      uri: item.uri,
+      name: item.name,
+      isFolder: false,
+      preview: item.preview ?? item.uri,
+      details: () => ({ size: item.size, modified: item.modified }),
+    }));
 
 const MB = 1024 * 1024;
 const DAY = 86_400_000;

@@ -89,3 +89,26 @@ export function ViewerActions({ onCopy, onMove, onRename, onDelete }: ActionsPro
     </View>
   );
 }
+
+/** In a list that is being cleaned, the one thing to decide about the file on screen: whether it goes. */
+export function ViewerMark({ marked, onToggle }: { marked: boolean; onToggle: () => void }) {
+  const insets = useSafeAreaInsets();
+  const tint = marked ? viewerColors.danger : viewerColors.ink;
+  return (
+    <View className="absolute bottom-0 left-0 right-0 px-stack" style={{ paddingBottom: insets.bottom, backgroundColor: viewerColors.scrim }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: marked }}
+        accessibilityLabel={marked ? "Desmarcar" : "Marcar para excluir"}
+        onPress={onToggle}
+        className="flex-row items-center justify-center gap-stack active:opacity-60"
+        style={{ minHeight: VIEWER_ACTIONS_HEIGHT }}
+      >
+        <SymbolView {...symbolProps(marked ? "checkmark.circle" : "circle")} size={24} tintColor={tint} />
+        <Text className="text-[16px] font-semibold" style={{ color: tint }}>
+          {marked ? "Marcado para excluir" : "Marcar para excluir"}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}

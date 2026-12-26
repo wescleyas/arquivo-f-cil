@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
+  type Pending, countLabel, findingsToView, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
   collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt,
   bestCopy, indexOfAddress, isLargeAndOld, isSetAside, leftoversIn, setAsideNames, spareCopies, withPins } from "./files";
 
@@ -409,5 +409,20 @@ describe("pedidos do prompt-19", () => {
       "temp:r/Download/jogo.apk.crdownload:5",
       "temp:r/Viagem/temp:7",
     ]);
+  });
+});
+
+describe("looking at what a cleaning tool found", () => {
+  test("only photos and videos open in the viewer, with their size and date", () => {
+    const found = [
+      { uri: "file:///a/Foto.jpg", name: "Foto.jpg", isFolder: false, size: 10, modified: 5 },
+      { uri: "file:///a/Filme.mp4", name: "Filme.mp4", isFolder: false, size: 20, modified: null },
+      { uri: "file:///a/Conta.pdf", name: "Conta.pdf", isFolder: false, size: 30, modified: 7 },
+      { uri: "file:///a/Fotos.jpg", name: "Fotos.jpg", isFolder: true, size: 0, modified: null },
+    ];
+    const shown = findingsToView(found);
+    expect(shown.map((entry) => entry.name)).toEqual(["Foto.jpg", "Filme.mp4"]);
+    expect(shown[0]?.details?.()).toEqual({ size: 10, modified: 5 });
+    expect(shown[0]?.preview).toBe("file:///a/Foto.jpg");
   });
 });

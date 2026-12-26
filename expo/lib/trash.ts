@@ -2,7 +2,7 @@
 // beside a note of where it came from, until it is restored or the trash is emptied. The phone itself has none.
 // On the phone every step is done by the app's own Android part, away from the screen: the general file functions
 // refuse to create anything in a place that does not exist yet, which is how a trash starts.
-import { listTrashAt, moveItemTo, moveToTrashAt, removePathsAt, trashAvailable } from "@/modules/storage-volumes";
+import { emptyTrashAt, listTrashAt, moveItemTo, moveToTrashAt, removePathsAt, trashAvailable } from "@/modules/storage-volumes";
 
 import { deleteEntry, isExample, listFolder, pathOf, phoneRoot, uriOf } from "./device-files";
 import { exampleAttach, exampleCreateFolder, exampleDetach, exampleHas, exampleRename } from "./example-files";
@@ -179,5 +179,5 @@ export async function emptyTrash(): Promise<void> {
     exampleOrigins.clear();
     return;
   }
-  await removePathsAt([pathOf(trash)]);
+  await emptyTrashAt(pathOf(trash));
 }

@@ -5,7 +5,7 @@ import type { ListRenderItem } from "react-native";
 import { FlatList, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { VIEWER_ACTIONS_HEIGHT, ViewerActions, ViewerBar } from "@/components/viewer/ViewerBar";
+import { VIEWER_ACTIONS_HEIGHT, ViewerActions, ViewerBar, ViewerMark } from "@/components/viewer/ViewerBar";
 import { VideoPage } from "@/components/viewer/VideoPage";
 import { ZoomImage } from "@/components/viewer/ZoomImage";
 import { useToast } from "@/components/ui/Toast";
@@ -15,6 +15,7 @@ import { followIndex, indexOfAddress, kindOf, mediaOf, parentOf, viewerPosition,
 import { tick } from "@/lib/haptics";
 import { setPending } from "@/lib/pending";
 import { viewerColors } from "@/lib/theme";
+import { useViewerList } from "@/lib/viewer-list";
 import { useFolderEntries } from "@/lib/use-folder-entries";
 import { useRemove } from "@/lib/use-remove";
 
@@ -26,7 +27,7 @@ const outsideMessages: Partial<Record<OpenResult, string>> = {
 
 /** The photos and videos of a folder, or of whatever list the person came from, one per screen: swiped from one to the next, zoomed and played right here. */
 export default function ViewerScreen() {
-  const params = useLocalSearchParams<{ folder?: string; uri?: string; collection?: string; query?: string }>();
+  const params = useLocalSearchParams<{ folder?: string; uri?: string; collection?: string; query?: string; list?: string }>();
   const router = useRouter();
   const toast = useToast();
   const { width, height } = useWindowDimensions();
@@ -39,7 +40,12 @@ export default function ViewerScreen() {
     () => ({ uri: folder, collection: params.collection || undefined, query: params.query || undefined }),
     [folder, params.collection, params.query],
   );
-  const { entries, state } = useFolderEntries(source);
+  const read = useFolderEntries(source);
+  // A cleaning tool hands over its own list, with what it has marked to go.
+  const handed = useViewerList();
+  const listed = params.list === "1";
+  const entries = listed ? handed.items : read.entries;
+  const status = listed ? "ready" : read.state.status;
   const media = useMemo(() => mediaOf(entries), [entries]);
   // The file that was tapped, however its address was spelled on the way here.
   const first = useMemo(() => Math.max(0, indexOfAddress(media.map((entry) => entry.uri), tapped)), [media, tapped]);
@@ -65,7 +71,7 @@ export default function ViewerScreen() {
   }, [media, at, width]);
 
   // With nothing left to show, the viewer gives the folder back.
-  const emptied = state.status === "ready" && media.length === 0 && shown.current.uris.length > 0;
+  const emptied = status === "ready" && media.length === 0 && shown.current.uris.length > 0;
   useEffect(() => {
     if (emptied) router.back();
   }, [emptied, router]);
@@ -174,7 +180,7 @@ export default function ViewerScreen() {
           }}
           renderItem={renderItem}
         />
-      ) : state.status === "loading" ? null : (
+      ) : status === "loading" ? null : (
         <View className="flex-1 items-center justify-center px-margin">
           <Text className="text-center text-[17px]" style={{ color: viewerColors.inkSoft }}>
             Este arquivo não está mais nesta pasta.
@@ -192,7 +198,17 @@ export default function ViewerScreen() {
           onOpenOutside={() => void openOutside()}
         />
       ) : null}
-      {showBar && current ? (
+      {showBar && current && listed ? (
+        handed.toggle ? (
+          <ViewerMark
+            marked={handed.marked.has(current.uri)}
+            onToggle={() => {
+              tick();
+              handed.toggle?.(current.uri);
+            }}
+          />
+        ) : null
+      ) : showBar && current ? (
         <ViewerActions
           onCopy={() => choose("copy")}
           onMove={() => choose("move")}
