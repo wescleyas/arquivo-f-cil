@@ -11,7 +11,7 @@ import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast } from "@/components/ui/Toast";
 import { isExample, phoneRoot } from "@/lib/device-files";
 import { kindSymbols } from "@/lib/file-symbols";
-import { kindOf, locationLabel, shortDate, type Trashed } from "@/lib/files";
+import { kindOf, locationLabel, shortDate, shortTime, type Trashed } from "@/lib/files";
 import { impact, success } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { foldersChanged, useFoldersVersion } from "@/lib/pending";
@@ -43,6 +43,7 @@ function TrashRow({ item, root, onRestore, onPurge }: { item: Trashed; root: str
       title={item.name}
       subtitle={`Estava em ${locationLabel(item.from, root).split(" › ").pop() ?? ""}`}
       meta={item.at ? shortDate(item.at) : null}
+      metaNote={item.at ? shortTime(item.at) : null}
       label={`Opções de ${item.name}`}
       onPress={() => setOpen(true)}
       trailing={

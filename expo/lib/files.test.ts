@@ -14,7 +14,7 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces,
+  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, shortTime, whatsappPlaces,
   collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt,
   bestCopy, indexOfAddress, isLargeAndOld, isSetAside, leftoversIn, setAsideNames, spareCopies, withPins } from "./files";
 
@@ -259,6 +259,7 @@ describe("WhatsApp, visualizador e detalhes", () => {
     expect(kindLabel("Viagem", true)).toBe("Pasta");
     expect(kindLabel("Leia-me")).toBe("Documento");
     expect(longDate(new Date(2026, 11, 25, 18, 4).getTime())).toBe("25/12/2026 18:04");
+    expect(shortTime(new Date(2026, 11, 25, 8, 4).getTime())).toBe("08:04");
     expect(locationLabel(`${root}/Pictures/Minha%20viagem`, root)).toBe("Memória interna › Pictures › Minha viagem");
     expect(locationLabel(root, root)).toBe("Memória interna");
     expect(locationLabel("exemplo://primary/Viagem", "exemplo://primary")).toBe("Memória interna › Viagem");

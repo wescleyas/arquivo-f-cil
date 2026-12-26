@@ -25,8 +25,9 @@ const material: Partial<Record<string, AndroidSymbol>> = {
   "arrow.uturn.backward": "undo",
   "arrow.up.arrow.down": "swap_vert",
   "arrow.triangle.2.circlepath": "sync",
-  ellipsis: "more_horiz",
-  "ellipsis.circle": "more_horiz",
+  // Every menu of quick actions is the three dots standing up: they take less of the line than lying down.
+  ellipsis: "more_vert",
+  "ellipsis.circle": "more_vert",
   "square.and.arrow.up": "share",
   "square.and.pencil": "edit_note",
   pencil: "edit",

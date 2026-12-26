@@ -38,7 +38,7 @@ export type ToastOptions = {
   symbol?: SFSymbol;
   /** A way back, such as Undo. The toast then shows a countdown and, while VoiceOver is on, waits to be dismissed. */
   action?: ToastAction;
-  /** Milliseconds on screen: 4000 by default, 6000 with an action. */
+  /** Milliseconds held on screen: 650 by default, and never more. */
   duration?: number;
 };
 
@@ -46,7 +46,9 @@ type Item = ToastOptions & { id: number; duration: number };
 type Snapshot = { item: Item | null; waiting: number; leaving: boolean };
 
 // A toast that a newer one replaces still stays this long, so it can be read.
-const MIN_HOLD = 1200;
+/** How long a notice holds before it leaves; with the quarter second it takes to leave, it is gone within the one second the user asked for. */
+const TOAST_TIME = 650;
+const MIN_HOLD = 600;
 const ENTER = { dampingRatio: 1, duration: tempo.card };
 const RING = { size: 26, r: 11, stroke: 2.25 };
 const CIRCUMFERENCE = 2 * Math.PI * RING.r;
@@ -69,7 +71,7 @@ function subscribe(notify: () => void) {
 const read = () => snapshot;
 
 function show(options: ToastOptions): number {
-  const item: Item = { ...options, id: nextId++, duration: options.duration ?? (options.action ? 6000 : 4000) };
+  const item: Item = { ...options, id: nextId++, duration: Math.min(options.duration ?? TOAST_TIME, TOAST_TIME) };
   if (snapshot.item) {
     queue.push(item);
     publish({});

@@ -22,6 +22,8 @@
 - [ ] Conferir em um celular Android real se o atalho do WhatsApp aparece e se a instalação da versão nova entra por cima da anterior (depende de instalar o aplicativo em um aparelho).
 - [x] Busca, ordenação, Recentes, lixeira, espaço por tipo, itens ocultos e as novas opções dentro de Imagens, Vídeos e Documentos (versão 1.3.0).
 - [ ] Conferir em um celular Android real a busca, os Recentes, a lixeira (excluir e restaurar) e o espaço por tipo (depende de instalar a versão 1.3.0 em um aparelho).
-- [ ] Publicar no GitHub a release 1.4.0 com o arquivo de instalação (depende de uma ligação com o GitHub que o usuário não pode criar neste espaço de trabalho, ou de ele publicar pelo site do GitHub).
+- [ ] Publicar no GitHub a release 1.4.1 com o arquivo de instalação (depende de uma ligação com o GitHub que o usuário não pode criar neste espaço de trabalho, ou de ele publicar pelo site do GitHub).
 - [x] Versão 1.4.0: exclusão corrigida (a lixeira não era criada no celular), Utilitário com duplicados, grandes e antigos e pastas vazias/temporários, espaço e quantidade em todas as pastas, visualização por pasta, miniaturas de vídeo guardadas e visualizador abrindo no arquivo tocado.
 - [ ] Conferir em um celular Android real a versão 1.4.0: excluir e restaurar, as três ferramentas do Utilitário, a rapidez da pasta Vídeos e a foto certa ao abrir (depende de instalar a versão 1.4.0 em um aparelho).
+- [x] Versão 1.4.1: horário abaixo da data na lista, avisos que somem em até 1 segundo, nomes inteiros e três pontinhos sempre na vertical.
+- [ ] Conferir em um celular Android real a versão 1.4.1: nomes inteiros, horário e avisos de 1 segundo (depende de instalar a versão 1.4.1 em um aparelho).

@@ -31,7 +31,9 @@ type Item = ToastOptions & { id: number; duration: number };
 type Snapshot = { item: Item | null; waiting: number; leaving: boolean };
 
 // A toast that a newer one replaces still stays this long, so it can be read.
-const MIN_HOLD = 1200;
+/** How long a notice holds before it leaves; with the quarter second it takes to leave, it is gone within the one second the user asked for. */
+const TOAST_TIME = 650;
+const MIN_HOLD = 600;
 const ENTER = { dampingRatio: 1, duration: tempo.card };
 
 let snapshot: Snapshot = { item: null, waiting: 0, leaving: false };
@@ -52,7 +54,7 @@ function subscribe(notify: () => void) {
 const read = () => snapshot;
 
 function show(options: ToastOptions): number {
-  const item: Item = { ...options, id: nextId++, duration: options.duration ?? (options.action ? 6000 : 4000) };
+  const item: Item = { ...options, id: nextId++, duration: Math.min(options.duration ?? TOAST_TIME, TOAST_TIME) };
   if (snapshot.item) {
     queue.push(item);
     publish({});

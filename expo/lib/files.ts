@@ -293,6 +293,13 @@ export function formatBytes(size: number): string {
   return `${text} ${units[unit]}`;
 }
 
+/** The time of day alone, for the line under a date: 18:04. */
+export function shortTime(time: number): string {
+  const date = new Date(time);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 export function shortDate(time: number): string {
   const date = new Date(time);
   const two = (value: number) => String(value).padStart(2, "0");

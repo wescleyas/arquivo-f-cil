@@ -13,7 +13,7 @@ import { useToastClearance } from "@/components/ui/Toast";
 import { toolOf, type ScanProgress, type Section } from "@/lib/cleanup";
 import { detailsRoute } from "@/lib/details-route";
 import { kindSymbols } from "@/lib/file-symbols";
-import { ageSteps, formatBytes, freedLabel, hasPreview, isLargeAndOld, kindOf, parentOf, shortDate, sizeSteps, spreadLabel, type Finding } from "@/lib/files";
+import { ageSteps, formatBytes, freedLabel, hasPreview, isLargeAndOld, kindOf, parentOf, shortDate, shortTime, sizeSteps, spreadLabel, type Finding } from "@/lib/files";
 import { tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
 import { space, useKindColors, useThemeColors } from "@/lib/theme";
@@ -50,6 +50,7 @@ const FindingRow = ({ item, best, chosen, dated, onToggle, onDetails }: { item: 
       preview={preview}
       subtitle={spreadLabel(item.isFolder && item.size === 0 ? "Vazia" : formatBytes(item.size), item.uri)}
       meta={best ? "Manter" : dated && item.modified ? shortDate(item.modified) : null}
+      metaNote={!best && dated && item.modified ? shortTime(item.modified) : null}
       label={`${chosen ? "Desmarcar" : "Marcar"} ${item.name}`}
       selected={chosen}
       onPress={() => onToggle(item)}

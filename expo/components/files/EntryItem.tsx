@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 import { kindSymbols } from "@/lib/file-symbols";
-import { formatBytes, kindOf, shortDate, spreadLabel, statsLabel, type Entry } from "@/lib/files";
+import { formatBytes, kindOf, shortDate, shortTime, spreadLabel, statsLabel, type Entry } from "@/lib/files";
 import { useKindColors } from "@/lib/theme";
 import { useFolderStats } from "@/lib/use-folder-stats";
 import type { ViewMode } from "@/lib/view-mode";
@@ -53,5 +53,6 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
     trailing: selecting ? <SelectMark selected={selected} /> : <EntryMenu entry={entry} {...actions} />,
   };
   if (mode === "grid") return <ItemTile {...shared} subtitle={size} />;
-  return <ItemRow {...shared} subtitle={size} meta={details?.modified ? shortDate(details.modified) : null} />;
+  const when = details?.modified;
+  return <ItemRow {...shared} subtitle={size} meta={when ? shortDate(when) : null} metaNote={when ? shortTime(when) : null} />;
 });
