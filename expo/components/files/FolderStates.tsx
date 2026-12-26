@@ -45,12 +45,18 @@ export function FolderError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function FolderEmpty() {
+const emptyLines = {
+  folder: "Esta pasta está vazia. Crie uma pasta pelo menu no alto ou traga arquivos de outro lugar.",
+  search: "Nada encontrado com esse nome aqui nem nas pastas de dentro.",
+  gathered: "Nenhum arquivo deste tipo foi encontrado no celular.",
+  recent: "Os últimos arquivos recebidos ou alterados no celular aparecem aqui.",
+};
+
+export function FolderEmpty({ kind = "folder" }: { kind?: keyof typeof emptyLines }) {
   return (
     <View style={readable} className="px-margin pt-group">
       <Text className="text-[15px] leading-[21px] text-muted-foreground">
-        Esta pasta está vazia. Crie uma pasta pelo botão no alto ou traga arquivos de outro
-        lugar.
+        {emptyLines[kind]}
       </Text>
     </View>
   );

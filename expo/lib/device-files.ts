@@ -9,14 +9,19 @@ import { Platform } from "react-native";
 import {
   contentUriFor,
   extractZipTo,
+  findAvailable,
+  findFilesAt,
   folderStatsOf,
   listAvailable,
   listFolderAt,
   openAccessSettings,
+  readVolumes,
+  spaceByKindAt,
   statsAvailable,
   zipAvailable,
   zipEntryNames,
   type ExtractProgress,
+  type Find,
 } from "@/modules/storage-volumes";
 
 import {
@@ -24,25 +29,39 @@ import {
   exampleCreateFolder,
   exampleDetach,
   exampleExtract,
+  exampleFind,
   exampleHas,
   exampleList,
   exampleRename,
+  exampleSnapshot,
+  exampleSpace,
   exampleZipEntries,
 } from "./example-files";
 import {
+  collectionOf,
+  extensionsShown,
   hasPreview,
   isHiddenName,
   mimeOf,
   nameFromUri,
+  parentOf,
   phonePlaces,
+  pinnedCollections,
+  plainListing,
   planExtraction,
   sortEntries,
+  spaceKinds,
+  TRASH_FOLDER,
   trimSlash,
   whatsappPlaces,
+  type Collection,
   type Entry,
   type FolderStats,
+  type Listing,
   type Pending,
   type Place,
+  type Source,
+  type SpaceByKind,
   type Volume,
 } from "./files";
 
@@ -60,6 +79,29 @@ export { exampleSnapshot } from "./example-files";
 export function rootUriOf(volume: Volume): string | null {
   if (!volume.path) return null;
   return isExample ? `exemplo://${volume.path}` : `file://${volume.path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/** The address of the phone's own memory; null when this phone or this install cannot browse it. */
+export function phoneRoot(): string | null {
+  const phone = (isExample ? exampleSnapshot : readVolumes())?.volumes.find((volume) => volume.primary);
+  return phone ? rootUriOf(phone) : null;
+}
+
+// The example addresses are plain text, not encoded.
+const placed = (collection: Collection): Collection =>
+  isExample ? { ...collection, roots: collection.roots.map((root) => decodeURIComponent(root)) } : collection;
+
+/** A gathering of files by its key, on this phone; null when there is none or the memory cannot be browsed. */
+export function collectionAt(key: string): Collection | null {
+  const root = phoneRoot();
+  const collection = root ? collectionOf(key, root) : null;
+  return collection ? placed(collection) : null;
+}
+
+/** The gatherings a folder leads with: the camera, the downloads and so on inside Pictures; the camera inside Movies. */
+export function pinsAt(folderUri: string): Collection[] {
+  const root = phoneRoot();
+  return root ? pinnedCollections(isExample ? encodeURI(folderUri) : folderUri, isExample ? encodeURI(root) : root).map(placed) : [];
 }
 
 export function canBrowse(uri: string): boolean {
@@ -112,11 +154,13 @@ export function createFolder(parentUri: string, name: string): void {
   new Directory(parentUri).createDirectory(name);
 }
 
-/** Deletes a file, or a folder with everything in it. Only the example can put it back: the phone has no trash. */
-export function removeEntry(entry: Entry, parentUri: string): (() => void) | null {
-  if (isExample) return exampleDetach(entry.uri, parentUri);
+/** Deletes a file, or a folder with everything in it, for good. The trash is where deletions go first. */
+export function deleteEntry(entry: { uri: string; isFolder: boolean }): void {
+  if (isExample) {
+    exampleDetach(entry.uri, parentOf(entry.uri));
+    return;
+  }
   (entry.isFolder ? new Directory(entry.uri) : new File(entry.uri)).delete();
-  return null;
 }
 
 /** Gives a file or folder another name in the same place. Check `renameProblem` first: this never overwrites. */
@@ -132,8 +176,8 @@ export function renameEntry(entry: { uri: string; isFolder: boolean }, parentUri
 export async function pasteEntry(pending: Pending, destUri: string): Promise<void> {
   for (const item of pending.items) {
     if (isExample) {
-      exampleAttach(item, pending.parentUri, destUri);
-      if (pending.mode === "move") exampleDetach(item.uri, pending.parentUri);
+      exampleAttach(item, parentOf(item.uri), destUri);
+      if (pending.mode === "move") exampleDetach(item.uri, parentOf(item.uri));
       continue;
     }
     const source = item.isFolder ? new Directory(item.uri) : new File(item.uri);
@@ -144,11 +188,10 @@ export async function pasteEntry(pending: Pending, destUri: string): Promise<voi
 }
 
 /** Lists a folder. Throws when the folder cannot be read, such as one the system protects. */
-export function listFolder(uri: string): Entry[] {
-  if (isExample) return exampleList(uri);
-  // On the phone's own memory the system's hidden items stay out of sight.
-  const direct = uri.startsWith("file:");
-  const items = new Directory(uri).list().filter((item) => !direct || !isHiddenName(item.name || ""));
+export function listFolder(uri: string, view: Listing = plainListing): Entry[] {
+  // The system's hidden items stay out of sight unless the person asked to see them.
+  if (isExample) return sortEntries(exampleList(uri).filter((entry) => view.hidden || !isHiddenName(entry.name)), view.order);
+  const items = new Directory(uri).list().filter((item) => view.hidden || !isHiddenName(item.name || ""));
   return sortEntries(
     items.map((item): Entry => {
       if (item instanceof File) {
@@ -163,6 +206,7 @@ export function listFolder(uri: string): Entry[] {
       }
       return { uri: trimSlash(item.uri), name: item.name || nameFromUri(item.uri), isFolder: true };
     }),
+    view.order,
   );
 }
 
@@ -170,29 +214,17 @@ export function listFolder(uri: string): Entry[] {
  * Lists a folder without holding the screen: on the phone the reading and the ordering happen outside the app's
  * own thread, in one answer for the whole folder. Rejects when the folder cannot be read.
  */
-export async function readFolder(uri: string): Promise<Entry[]> {
+export async function readFolder(uri: string, view: Listing = plainListing): Promise<Entry[]> {
   if (!isExample && listAvailable && uri.startsWith("file://")) {
     const base = trimSlash(uri);
-    const { names, folders, sizes, modified } = await listFolderAt(decodeURIComponent(base.slice("file://".length)));
-    return names.map((name, index): Entry => {
-      const address = `${base}/${encodeURIComponent(name)}`;
-      if (folders[index]) return { uri: address, name, isFolder: true };
-      const details = { size: sizes[index] ?? 0, modified: modified[index] || null };
-      return {
-        uri: address,
-        name,
-        isFolder: false,
-        details: () => details,
-        preview: hasPreview(name) ? address : undefined,
-        stamp: `${details.size}:${details.modified}`,
-      };
-    });
+    const { names, folders, sizes, modified } = await listFolderAt(pathOf(base), view.hidden, view.order);
+    return names.map((name, index) => entryAt(`${base}/${encodeURIComponent(name)}`, name, folders[index] ?? false, sizes[index], modified[index]));
   }
   // The reading waits for the screen to draw what it already has.
   return new Promise((resolve, reject) => {
     setTimeout(() => {
       try {
-        resolve(listFolder(uri));
+        resolve(listFolder(uri, view));
       } catch (error) {
         reject(error instanceof Error ? error : new Error("unreadable"));
       }
@@ -200,8 +232,64 @@ export async function readFolder(uri: string): Promise<Entry[]> {
   });
 }
 
-function exampleStats(uri: string, deep: boolean): FolderStats {
-  const entries = exampleList(uri);
+const pathOf = (uri: string) => decodeURIComponent(trimSlash(uri).slice("file://".length));
+
+function entryAt(address: string, name: string, isFolder: boolean, size?: number, modified?: number): Entry {
+  if (isFolder) return { uri: address, name, isFolder: true };
+  const details = { size: size ?? 0, modified: modified || null };
+  return {
+    uri: address,
+    name,
+    isFolder: false,
+    details: () => details,
+    preview: hasPreview(name) ? address : undefined,
+    stamp: `${details.size}:${details.modified}`,
+  };
+}
+
+// The most a gathering or a search brings: enough to find anything, never so much that the list crawls.
+const FOUND_LIMIT = 3000;
+const RECENT_LIMIT = 150;
+
+/**
+ * What a folder screen lists: a folder's own items, a gathering of files from wherever they sit, or what a search
+ * finds under the folder. Rejects when a plain folder cannot be read; a gathering simply finds less.
+ */
+export async function readSource(source: Source, view: Listing): Promise<Entry[]> {
+  const collection = source.collection ? collectionAt(source.collection) : null;
+  const query = source.query?.trim() ?? "";
+  if (!collection && !query) return readFolder(source.uri, view);
+  const recent = collection?.show === "recent";
+  const find: Find = {
+    roots: collection ? collection.roots : [source.uri],
+    extensions: collection ? extensionsShown(collection.show) : [],
+    query,
+    hidden: view.hidden,
+    order: recent ? "date" : view.order,
+    limit: recent ? RECENT_LIMIT : FOUND_LIMIT,
+    skip: TRASH_FOLDER,
+  };
+  if (isExample) return exampleFind(find);
+  if (!findAvailable) throw new Error("unavailable");
+  const { paths, folders, sizes, modified } = await findFilesAt({ ...find, roots: find.roots.filter((root) => root.startsWith("file://")).map(pathOf) });
+  return paths.map((path, index) =>
+    entryAt(`file://${path.split("/").map(encodeURIComponent).join("/")}`, path.slice(path.lastIndexOf("/") + 1), folders[index] ?? false, sizes[index], modified[index]),
+  );
+}
+
+/** The space photos, videos, audio and documents take on the whole memory; null when it cannot be measured. */
+export async function spaceByKind(rootUri: string): Promise<SpaceByKind | null> {
+  if (isExample) return exampleSpace(rootUri, spaceKinds.map((kind) => [...kind.extensions]));
+  if (!findAvailable || !rootUri.startsWith("file://")) return null;
+  try {
+    return await spaceByKindAt(pathOf(rootUri), spaceKinds.map((kind) => kind.extensions.join(",")), TRASH_FOLDER);
+  } catch {
+    return null;
+  }
+}
+
+function exampleStats(uri: string, deep: boolean, hidden: boolean): FolderStats {
+  const entries = exampleList(uri).filter((entry) => hidden || !isHiddenName(entry.name));
   if (!deep) return { items: entries.length, size: null };
   let size = 0;
   const walk = (folder: string) => {
@@ -218,12 +306,11 @@ function exampleStats(uri: string, deep: boolean): FolderStats {
  * How many items a folder shows and, when `deep`, the space everything inside it takes. An install that cannot
  * measure answers the number of items alone; null when the folder cannot be read.
  */
-export async function folderStats(uri: string, deep: boolean): Promise<FolderStats | null> {
-  if (isExample) return exampleStats(uri, deep);
+export async function folderStats(uri: string, deep: boolean, hidden = false): Promise<FolderStats | null> {
+  if (isExample) return exampleStats(uri, deep, hidden);
   try {
-    const direct = uri.startsWith("file://");
-    if (statsAvailable && direct) return await folderStatsOf(decodeURIComponent(trimSlash(uri).slice("file://".length)), deep);
-    const items = new Directory(uri).list().filter((item) => !direct || !isHiddenName(item.name || ""));
+    if (statsAvailable && uri.startsWith("file://")) return await folderStatsOf(pathOf(uri), deep, hidden);
+    const items = new Directory(uri).list().filter((item) => hidden || !isHiddenName(item.name || ""));
     return { items: items.length, size: null };
   } catch {
     return null;

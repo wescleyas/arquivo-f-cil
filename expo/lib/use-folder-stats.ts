@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { folderStats } from "./device-files";
 import type { FolderStats } from "./files";
+import { useListing } from "./listing";
 import { useFoldersVersion } from "./pending";
 
 const known = new Map<string, FolderStats>();
@@ -55,7 +56,9 @@ function save() {
  */
 export function useFolderStats(uri: string | null, deep = false): FolderStats | null | undefined {
   const version = useFoldersVersion();
-  const key = uri ? `${deep ? "deep" : "items"}:${uri}` : null;
+  const { hidden } = useListing();
+  // With the hidden items showing a folder counts them too, so its figures are kept apart.
+  const key = uri ? `${deep ? "deep" : "items"}${hidden ? "+" : ""}:${uri}` : null;
   const [state, setState] = useState<{ key: string | null; stats: FolderStats | null | undefined }>({ key, stats: undefined });
 
   const [, redraw] = useState(0);
@@ -76,7 +79,7 @@ export function useFolderStats(uri: string | null, deep = false): FolderStats | 
     if (!uri || !key) return;
     let live = true;
     (deep ? restore() : Promise.resolve())
-      .then(() => folderStats(uri, deep))
+      .then(() => folderStats(uri, deep, hidden))
       .then((stats) => {
         if (stats) {
           if (known.size >= KNOWN_FOLDERS) known.clear();
@@ -91,7 +94,7 @@ export function useFolderStats(uri: string | null, deep = false): FolderStats | 
     return () => {
       live = false;
     };
-  }, [uri, key, deep, version]);
+  }, [uri, key, deep, hidden, version]);
 
   if (!key) return null;
   return state.key === key && state.stats !== undefined ? state.stats : known.get(key);

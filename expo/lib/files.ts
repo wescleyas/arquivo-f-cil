@@ -30,12 +30,12 @@ export type Entry = {
 
 export const trimSlash = (uri: string) => uri.replace(/\/+$/, "");
 
-export type Place = { key: string; label: string; uri: string };
+/** A shortcut on the home screen; `collection` names what it opens when that is not simply its folder. */
+export type Place = { key: string; label: string; uri: string; collection?: string };
 
 // The folders every Android phone has, under the names people call them.
 const standardFolders: [key: string, label: string, folder: string][] = [
   ["download", "Downloads", "Download"],
-  ["camera", "Câmera", "DCIM"],
   ["pictures", "Imagens", "Pictures"],
   ["movies", "Vídeos", "Movies"],
   ["music", "Músicas", "Music"],
@@ -51,7 +51,9 @@ export function phonePlaces(rootUri: string, folderNames: string[], others: Plac
   const places: Place[] = [];
   for (const [key, label, folder] of standardFolders) {
     const found = folderNames.find((name) => name.toLowerCase() === folder.toLowerCase());
-    if (found) places.push({ key, label, uri: `${root}/${encodeURIComponent(found)}` });
+    // Documents is always there: it gathers the documents of the whole memory, wherever they were saved.
+    if (key === "documents") places.push({ key, label, uri: `${root}/${encodeURIComponent(found ?? folder)}`, collection: "documents" });
+    else if (found) places.push({ key, label, uri: `${root}/${encodeURIComponent(found)}` });
   }
   // One shortcut per name: the first place found for it wins.
   for (const place of others) {
@@ -71,6 +73,89 @@ const whatsappFolders: [key: string, label: string, path: string[]][] = [
 /** The places WhatsApp may keep its photos, videos and documents on a phone, newest layout first; not all exist. */
 export const whatsappPlaces = (rootUri: string): Place[] =>
   whatsappFolders.map(([key, label, path]) => ({ key, label, uri: `${trimSlash(rootUri)}/${path.map(encodeURIComponent).join("/")}` }));
+
+/** What a gathering shows: one kind of file, or the files changed last. */
+export type Show = "image" | "video" | "docs" | "recent";
+
+/** Files gathered from one or more folders, however deep they sit, instead of one folder's own items. */
+export type Collection = { key: string; label: string; show: Show; roots: string[] };
+
+// Each gathering, the kind it shows and the places it may be read from; not every place exists on every phone.
+const collectionList: [key: string, label: string, show: Show, paths: string[][]][] = [
+  ["images-camera", "Câmera", "image", [["DCIM", "Camera"]]],
+  ["images-download", "Download", "image", [["Download"]]],
+  ["images-instagram", "Instagram", "image", [["Pictures", "Instagram"], ["DCIM", "Instagram"]]],
+  ["images-screenshots", "Screenshots", "image", [["Pictures", "Screenshots"], ["DCIM", "Screenshots"]]],
+  ["videos-camera", "Câmera", "video", [["DCIM", "Camera"]]],
+  ["documents", "Documentos", "docs", [[]]],
+  ["recent", "Recentes", "recent", [[]]],
+];
+
+function collectionAt([key, label, show, paths]: (typeof collectionList)[number], rootUri: string): Collection {
+  const root = trimSlash(rootUri);
+  return { key, label, show, roots: paths.map((path) => [root, ...path.map(encodeURIComponent)].join("/")) };
+}
+
+/** A gathering by its key, on the phone's memory; null when there is none by that name. */
+export function collectionOf(key: string, rootUri: string): Collection | null {
+  const found = collectionList.find((item) => item[0] === key);
+  return found ? collectionAt(found, rootUri) : null;
+}
+
+// The standard folders that lead with gatherings of their kind, taken from elsewhere in the memory.
+const pinnedIn: Record<string, string> = { pictures: "images-", movies: "videos-" };
+
+/** The gatherings shown at the top of a folder: Pictures leads with the camera, downloads and so on; Movies with the camera's videos. */
+export function pinnedCollections(folderUri: string, rootUri: string): Collection[] {
+  const root = trimSlash(rootUri);
+  const folder = trimSlash(folderUri);
+  if (!folder.startsWith(`${root}/`)) return [];
+  const prefix = pinnedIn[decodeText(folder.slice(root.length + 1)).toLowerCase()];
+  if (!prefix) return [];
+  return collectionList
+    .filter((item) => item[0].startsWith(prefix))
+    .map((item) => collectionAt(item, root))
+    .sort((a, b) => byName.compare(a.label, b.label));
+}
+
+function decodeText(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** The folder an item sits in. */
+export function parentOf(uri: string): string {
+  const address = trimSlash(uri);
+  return address.slice(0, address.lastIndexOf("/"));
+}
+
+/** What a folder screen lists: a folder's own items, a gathering, or what a search finds under it. */
+export type Source = { uri: string; collection?: string; query?: string };
+
+export const sourceKey = (source: Source) => `${source.uri}|${source.collection ?? ""}|${source.query?.trim() ?? ""}`;
+
+/** Whether a source lists files from many folders at once, so each one says where it sits. */
+export const isSpread = (source: Source) => Boolean(source.collection) || Boolean(source.query?.trim());
+
+/** How a folder's files are ordered; folders always come first, by name. */
+export type Order = "name" | "date" | "size";
+
+/** How a folder is listed: the order of its files and whether the system's hidden items show. */
+export type Listing = { order: Order; hidden: boolean };
+
+export const plainListing: Listing = { order: "name", hidden: false };
+
+/** A name as it is compared in a search: no capitals, no accents. */
+const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Whether a name answers a search: it holds what was typed, capitals and accents apart. */
+export function matchesName(name: string, query: string): boolean {
+  const wanted = plain(query.trim());
+  return wanted.length > 0 && plain(name).includes(wanted);
+}
 
 /** Files and folders whose name starts with a dot are the system's own, kept out of sight. */
 export const isHiddenName = (name: string) => name.startsWith(".");
@@ -95,6 +180,42 @@ const extensions: Record<string, Kind> = {
 export function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+// What people call documents: texts, spreadsheets and presentations.
+const docExtensions = ["pdf", "doc", "docx", "xls", "xlsx", "xlsm", "csv", "ppt", "pptx", "pps", "ppsx", "txt", "rtf", "odt", "ods", "odp"];
+
+const extensionsOfKind = (kind: Kind) => Object.keys(extensions).filter((extension) => extensions[extension] === kind);
+
+/** The file endings a gathering takes; none when it takes every file. */
+export function extensionsShown(show: Show): string[] {
+  if (show === "docs") return docExtensions;
+  return show === "recent" ? [] : extensionsOfKind(show);
+}
+
+/** The kinds the home screen sums the memory by, in the order they are shown. */
+export const spaceKinds = [
+  { key: "image", label: "Fotos", extensions: extensionsOfKind("image") },
+  { key: "video", label: "Vídeos", extensions: extensionsOfKind("video") },
+  { key: "audio", label: "Áudios", extensions: extensionsOfKind("audio") },
+  { key: "docs", label: "Documentos", extensions: docExtensions },
+] as const;
+
+/** The space each kind takes and how many files it has, in the order of `spaceKinds`. */
+export type SpaceByKind = { sizes: number[]; counts: number[] };
+
+/**
+ * How the bar of the memory is divided: the share of the whole memory each kind takes, then the share of
+ * everything else in use. The parts never add up to more than what is in use.
+ */
+export function spaceShares(sizes: number[], space: { free: number; total: number }): { kinds: number[]; other: number } {
+  const used = usedShare(space);
+  if (space.total <= 0) return { kinds: sizes.map(() => 0), other: 0 };
+  const raw = sizes.map((size) => Math.max(0, size) / space.total);
+  const sum = raw.reduce((total, share) => total + share, 0);
+  const scale = sum > used && sum > 0 ? used / sum : 1;
+  const kinds = raw.map((share) => share * scale);
+  return { kinds, other: Math.max(0, used - kinds.reduce((total, share) => total + share, 0)) };
 }
 
 export function kindOf(name: string, isFolder = false): Kind {
@@ -138,12 +259,29 @@ export function shortDate(time: number): string {
 // One comparer for the whole app: building one per comparison makes a folder of thousands of files slow to open.
 const byName = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 
-/** Folders first, then names in alphabetical order, as people read them: capitals and accents apart, Foto 2 before Foto 10. */
-export function sortEntries<T extends { name: string; isFolder: boolean }>(entries: T[]): T[] {
-  return [...entries].sort((a, b) => {
-    if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1;
-    return byName.compare(a.name, b.name);
-  });
+type Sortable = { name: string; isFolder: boolean; details?: () => { size: number; modified: number | null } };
+
+/**
+ * Folders first, then names in alphabetical order, as people read them: capitals and accents apart, Foto 2 before
+ * Foto 10. By date the newest file leads, by size the largest; folders stay in alphabetical order.
+ */
+export function sortEntries<T extends Sortable>(entries: T[], order: Order = "name"): T[] {
+  const figure = (entry: T) => {
+    if (order === "name" || entry.isFolder) return 0;
+    try {
+      const details = entry.details?.();
+      return (order === "date" ? details?.modified : details?.size) ?? 0;
+    } catch {
+      return 0;
+    }
+  };
+  return entries
+    .map((entry) => ({ entry, figure: figure(entry) }))
+    .sort((a, b) => {
+      if (a.entry.isFolder !== b.entry.isFolder) return a.entry.isFolder ? -1 : 1;
+      return b.figure - a.figure || byName.compare(a.entry.name, b.entry.name);
+    })
+    .map((item) => item.entry);
 }
 
 /**
@@ -256,7 +394,7 @@ export function nameFromUri(uri: string): string {
 export type PendingItem = { uri: string; name: string; isFolder: boolean };
 
 /** What was chosen to be copied or moved, waiting for the person to open the destination folder. */
-export type Pending = { mode: "copy" | "move"; items: PendingItem[]; parentUri: string };
+export type Pending = { mode: "copy" | "move"; items: PendingItem[] };
 
 /** Whether an address is the folder itself or something inside it. */
 export const isAtOrUnder = (uri: string, folderUri: string) => uri === folderUri || uri.startsWith(`${folderUri}/`);
@@ -289,7 +427,7 @@ export function pasteProblem(pending: Pending, destination: string, destNames: s
       return "Uma pasta não pode ir para dentro dela mesma";
     }
   }
-  if (pending.mode === "move" && destUri === trimSlash(pending.parentUri)) {
+  if (pending.mode === "move" && pending.items.some((item) => parentOf(item.uri) === destUri)) {
     return pending.items.length > 1 ? "Estes itens já estão nesta pasta" : "Este item já está nesta pasta";
   }
   const taken = pending.items.find((item) => destNames.some((name) => sameName(name, item.name)));
@@ -363,3 +501,21 @@ export function planExtraction(zipName: string, entryNames: string[], existing: 
     files: files.length,
   };
 }
+
+/** The folder, out of sight at the top of the memory, where deleted items wait until they are restored or the trash is emptied. */
+export const TRASH_FOLDER = ".arquivo-facil-lixeira";
+
+/** A deleted item waiting in the trash: where it sits now, where it came from and when it was deleted. */
+export type Trashed = { id: string; uri: string; name: string; isFolder: boolean; from: string; at: number };
+
+/** The name a deleted item is kept under: the moment it was deleted, and a number when several go at once. */
+export const trashId = (now: number, taken: string[]) => freeName(String(now), taken).replace(/ \((\d+)\)$/, "-$1");
+
+/** When an item went to the trash, read from the name it is kept under; 0 when the name tells nothing. */
+export function trashedAt(id: string): number {
+  const time = Number(id.split("-")[0]);
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** The line under a file that is listed away from its folder: its size and the folder it sits in. */
+export const spreadLabel = (size: string | null, uri: string) => [size, nameFromUri(parentOf(uri))].filter(Boolean).join(" · ");

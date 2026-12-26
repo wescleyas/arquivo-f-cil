@@ -14,7 +14,8 @@ import {
   sortEntries,
   toggleSelected,
   usedShare,
-  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces } from "./files";
+  type Pending, countLabel, keepKnown, freeName, hasPreview, isZip, mediaOf, planExtraction, statsLabel, viewerPosition, mimeOf, followIndex, kindLabel, locationLabel, longDate, whatsappPlaces,
+  collectionOf, extensionsShown, matchesName, parentOf, pinnedCollections, spaceShares, spreadLabel, trashId, trashedAt } from "./files";
 
 describe("pastas", () => {
   test("pastas vêm antes e os nomes seguem a ordem de leitura", () => {
@@ -40,8 +41,8 @@ describe("pastas", () => {
 });
 
 describe("criar, copiar e mover", () => {
-  const photo: Pending = { mode: "copy", items: [{ uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false }], parentUri: "x://a" };
-  const folder: Pending = { mode: "move", items: [{ uri: "x://a/Praia", name: "Praia", isFolder: true }], parentUri: "x://a" };
+  const photo: Pending = { mode: "copy", items: [{ uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false }] };
+  const folder: Pending = { mode: "move", items: [{ uri: "x://a/Praia", name: "Praia", isFolder: true }] };
 
   test("pasta nova precisa de um nome que ainda não existe", () => {
     expect(folderNameProblem("   ", [])).not.toBeNull();
@@ -68,14 +69,14 @@ describe("criar, copiar e mover", () => {
 describe("memória do celular", () => {
   test("mostra a memória inteira e só as pastas padrão que existem no aparelho", () => {
     const places = phonePlaces("file:///storage/emulated/0/", ["Android", "DCIM", "download", "Minhas coisas"]);
-    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Câmera", "Downloads"]);
+    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Documentos", "Downloads"]);
     expect(places[0]?.uri).toBe("file:///storage/emulated/0");
     expect(places[2]?.uri).toBe("file:///storage/emulated/0/download");
   });
   test("as pastas da tela inicial ficam em ordem alfabética, depois da memória inteira", () => {
     const places = phonePlaces("file:///storage/emulated/0", ["Download", "DCIM", "Pictures", "Movies", "Music", "Documents"]);
     expect(places.map((place) => place.label)).toEqual([
-      "Memória interna", "Câmera", "Documentos", "Downloads", "Imagens", "Músicas", "Vídeos",
+      "Memória interna", "Documentos", "Downloads", "Imagens", "Músicas", "Vídeos",
     ]);
   });
   test("dentro de uma pasta, a ordem alfabética ignora maiúsculas e acentos", () => {
@@ -100,7 +101,6 @@ describe("memória do celular", () => {
     const pending: Pending = {
       mode: "move",
       items: [{ uri: "file:///storage/emulated/0/Fotos/", name: "Fotos", isFolder: true }],
-      parentUri: "file:///storage/emulated/0",
     };
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos/Praia/", [])).toBe("Uma pasta não pode ir para dentro dela mesma");
     expect(pasteProblem(pending, "file:///storage/emulated/0/Fotos2", [])).toBeNull();
@@ -133,7 +133,6 @@ describe("seleção múltipla", () => {
       { uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false },
       { uri: "x://a/Praia", name: "Praia", isFolder: true },
     ],
-    parentUri: "x://a",
   };
 
   test("tocar em um item o põe na seleção e tocar de novo o tira", () => {
@@ -240,9 +239,9 @@ describe("WhatsApp, visualizador e detalhes", () => {
     expect(places[2]?.uri).toBe(`${root}/Android/media/com.whatsapp.w4b/WhatsApp%20Business/Media`);
     // The newer place wins when both exist, and the shortcut appears once.
     const shown = phonePlaces(root, ["Pictures", "Movies"], [places[0]!, places[1]!]);
-    expect(shown.map((place) => place.label)).toEqual(["Memória interna", "Imagens", "Vídeos", "WhatsApp"]);
-    expect(shown[3]?.uri).toBe(places[0]!.uri);
-    expect(phonePlaces(root, ["Pictures"]).map((place) => place.label)).toEqual(["Memória interna", "Imagens"]);
+    expect(shown.map((place) => place.label)).toEqual(["Memória interna", "Documentos", "Imagens", "Vídeos", "WhatsApp"]);
+    expect(shown[4]?.uri).toBe(places[0]!.uri);
+    expect(phonePlaces(root, ["Pictures"]).map((place) => place.label)).toEqual(["Memória interna", "Documentos", "Imagens"]);
   });
   test("o visualizador acompanha o arquivo renomeado e fica no lugar quando ele é excluído", () => {
     expect(followIndex(["a", "b", "c"], ["a", "c", "z"], 1)).toBe(2);
@@ -262,5 +261,75 @@ describe("WhatsApp, visualizador e detalhes", () => {
     expect(locationLabel(`${root}/Pictures/Minha%20viagem`, root)).toBe("Memória interna › Pictures › Minha viagem");
     expect(locationLabel(root, root)).toBe("Memória interna");
     expect(locationLabel("exemplo://primary/Viagem", "exemplo://primary")).toBe("Memória interna › Viagem");
+  });
+});
+
+describe("pedidos do prompt-18", () => {
+  const root = "file:///storage/emulated/0";
+  const file = (name: string, size: number, modified: number) => ({ name, isFolder: false, details: () => ({ size, modified }) });
+
+  test("ordenar por data põe o mais novo primeiro e por tamanho, o maior; as pastas continuam na frente", () => {
+    const items = [file("b.pdf", 10, 300), file("a.pdf", 30, 100), file("c.pdf", 20, 200), { name: "Zeta", isFolder: true }, { name: "Alfa", isFolder: true }];
+    expect(sortEntries(items, "name").map((item) => item.name)).toEqual(["Alfa", "Zeta", "a.pdf", "b.pdf", "c.pdf"]);
+    expect(sortEntries(items, "date").map((item) => item.name)).toEqual(["Alfa", "Zeta", "b.pdf", "c.pdf", "a.pdf"]);
+    expect(sortEntries(items, "size").map((item) => item.name)).toEqual(["Alfa", "Zeta", "a.pdf", "c.pdf", "b.pdf"]);
+  });
+  test("a busca acha o nome sem ligar para maiúsculas e acentos", () => {
+    expect(matchesName("Currículo 2026.docx", "curriculo")).toBe(true);
+    expect(matchesName("Viagem", "ÁGE")).toBe(true);
+    expect(matchesName("Viagem", "praia")).toBe(false);
+    expect(matchesName("Viagem", "  ")).toBe(false);
+  });
+  test("a Câmera sai da tela inicial e Documentos reúne os documentos de toda a memória", () => {
+    const places = phonePlaces(root, ["DCIM", "Pictures", "Movies"]);
+    expect(places.map((place) => place.label)).toEqual(["Memória interna", "Documentos", "Imagens", "Vídeos"]);
+    expect(places.find((place) => place.key === "documents")?.collection).toBe("documents");
+    const documents = collectionOf("documents", root);
+    expect(documents?.roots).toEqual([root]);
+    expect(extensionsShown("docs")).toEqual(expect.arrayContaining(["pdf", "xls", "xlsx", "doc", "docx"]));
+    expect(extensionsShown("docs")).not.toContain("jpg");
+  });
+  test("Imagens mostra Câmera, Download, Instagram e Screenshots; Vídeos mostra a Câmera", () => {
+    const images = pinnedCollections(`${root}/Pictures`, root);
+    expect(images.map((item) => item.label)).toEqual(["Câmera", "Download", "Instagram", "Screenshots"]);
+    expect(images.every((item) => item.show === "image")).toBe(true);
+    expect(images[0]?.roots).toEqual([`${root}/DCIM/Camera`]);
+    expect(images[1]?.roots).toEqual([`${root}/Download`]);
+    const videos = pinnedCollections(`${root}/Movies`, root);
+    expect(videos.map((item) => [item.label, item.show, item.roots[0]])).toEqual([["Câmera", "video", `${root}/DCIM/Camera`]]);
+    expect(pinnedCollections(`${root}/Download`, root)).toEqual([]);
+    expect(pinnedCollections(`${root}/Viagem/Pictures`, root)).toEqual([]);
+    expect(extensionsShown("image")).toContain("jpg");
+    expect(extensionsShown("video")).toEqual(expect.arrayContaining(["mp4", "mov"]));
+    expect(extensionsShown("recent")).toEqual([]);
+  });
+  test("o espaço por tipo nunca passa do que está em uso", () => {
+    const shares = spaceShares([10, 20, 5, 5], { free: 60, total: 100 });
+    expect(shares.kinds).toEqual([0.1, 0.2, 0.05, 0.05]);
+    expect(shares.other).toBeCloseTo(0);
+    const half = spaceShares([10, 10, 0, 0], { free: 60, total: 100 });
+    expect(half.other).toBeCloseTo(0.2);
+    const over = spaceShares([40, 40, 0, 0], { free: 60, total: 100 });
+    expect(over.kinds[0]! + over.kinds[1]!).toBeCloseTo(0.4);
+    expect(over.other).toBeCloseTo(0);
+  });
+  test("o que vai para a lixeira guarda o momento da exclusão e a pasta de origem é a do próprio item", () => {
+    expect(parentOf(`${root}/Viagem/Praia.jpg`)).toBe(`${root}/Viagem`);
+    expect(trashId(1700, [])).toBe("1700");
+    expect(trashId(1700, ["1700"])).toBe("1700-2");
+    expect(trashedAt("1700-2")).toBe(1700);
+    expect(trashedAt("coisa")).toBe(0);
+    expect(spreadLabel("3 MB", `${root}/Viagem/Praia.jpg`)).toBe("3 MB · Viagem");
+  });
+  test("mover itens de pastas diferentes recusa a pasta onde algum deles já está", () => {
+    const pending: Pending = {
+      mode: "move",
+      items: [
+        { uri: "x://a/Foto.jpg", name: "Foto.jpg", isFolder: false },
+        { uri: "x://b/Nota.pdf", name: "Nota.pdf", isFolder: false },
+      ],
+    };
+    expect(pasteProblem(pending, "x://b", [])).not.toBeNull();
+    expect(pasteProblem(pending, "x://c", [])).toBeNull();
   });
 });

@@ -52,6 +52,9 @@ const bandColors = {
   dark: { ground: "#123a45", ink: "#ffffff", inkSoft: "#c5d6da", track: "#ffffff2e", button: "#ecf2f3", buttonInk: "#0b2a33" },
 } as const;
 
+// The kinds of file on the band's bar of space: light hues that read on its dark ground in both appearances.
+export const bandKindColors = ["#82cb9b", "#c6a7eb", "#f0a6c8", "#8cbaf7"] as const;
+
 // The viewer of photos and videos is a dark room in both appearances, so the picture is the only light.
 export const viewerColors = { ground: "#000000", ink: "#ffffff", inkSoft: "#ffffffb3", scrim: "#00000099", danger: "#ff8a80" } as const;
 

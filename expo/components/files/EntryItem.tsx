@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 import { kindSymbols } from "@/lib/file-symbols";
-import { countLabel, formatBytes, kindOf, shortDate, type Entry } from "@/lib/files";
+import { countLabel, formatBytes, kindOf, shortDate, spreadLabel, type Entry } from "@/lib/files";
 import { useKindColors } from "@/lib/theme";
 import { useFolderStats } from "@/lib/use-folder-stats";
 import type { ViewMode } from "@/lib/view-mode";
@@ -15,6 +15,8 @@ type Props = EntryActions & {
   /** Whether items are being selected, and whether this one is among them. */
   selecting: boolean;
   selected: boolean;
+  /** Whether the list brings files from many folders, so each one says the folder it sits in. */
+  spread?: boolean;
   onPress: (entry: Entry) => void;
   onSelect: (entry: Entry) => void;
 };
@@ -23,7 +25,7 @@ type Props = EntryActions & {
  * A file or folder inside a folder, as a line or as a tile, with its size or number of items, date and actions. Drawn again only
  * when something about it changes, so a long folder scrolls and selects without redrawing every item.
  */
-export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selected, onPress, onSelect, ...actions }: Props) {
+export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selected, spread, onPress, onSelect, ...actions }: Props) {
   const kindColors = useKindColors();
   const details = useMemo(() => {
     try {
@@ -36,7 +38,8 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
   const preview = useMemo(() => (entry.preview ? { uri: entry.preview, video: kind === "video" } : undefined), [entry.preview, kind]);
   // A folder says how many items it holds; a file, its size.
   const stats = useFolderStats(entry.isFolder ? entry.uri : null);
-  const size = entry.isFolder ? (stats ? countLabel(stats.items) : null) : details ? formatBytes(details.size) : null;
+  const figure = entry.isFolder ? (stats ? countLabel(stats.items) : null) : details ? formatBytes(details.size) : null;
+  const size = spread ? spreadLabel(figure, entry.uri) : figure;
   const shared = {
     symbol: kindSymbols[kind],
     tint: kindColors[kind],

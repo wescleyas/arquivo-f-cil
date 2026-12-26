@@ -1,6 +1,20 @@
 // The example the app shows where there is no phone storage, such as Quick view: a phone memory kept as one
 // changeable tree, so browsing, creating, renaming, copying, moving and deleting can all be tried.
-import { hasPreview, isAtOrUnder, sortEntries, type Entry, type Extraction, type PendingItem, type Snapshot } from "./files";
+import type { Find } from "@/modules/storage-volumes";
+
+import {
+  extensionOf,
+  hasPreview,
+  isAtOrUnder,
+  isHiddenName,
+  matchesName,
+  sortEntries,
+  type Entry,
+  type Extraction,
+  type PendingItem,
+  type Snapshot,
+  type SpaceByKind,
+} from "./files";
 
 const day = 86_400_000;
 
@@ -17,7 +31,8 @@ const exampleFiles: Record<string, [string, number, number][]> = {
   "exemplo://primary/Viagem/Praia": [["Pôr do sol.jpg", 2_640_000, 3], ["Coqueiros.jpg", 3_050_000, 3]],
   "exemplo://primary/Download": [
     ["Boleto dezembro.pdf", 96_000, 1], ["Comprovante Pix.pdf", 54_000, 2], ["Receita de bolo.txt", 2_100, 6],
-    ["Planilha de gastos.xlsx", 31_000, 12], ["Áudio da reunião.m4a", 7_800_000, 15],
+    ["Planilha de gastos.xlsx", 31_000, 12], ["Áudio da reunião.m4a", 7_800_000, 15], ["Mapa do bairro.png", 1_750_000, 4],
+    ["Cardápio.jpg", 620_000, 8],
   ],
   "exemplo://primary/Documents": [
     ["Contrato de aluguel.pdf", 780_000, 30], ["RG frente.jpg", 1_200_000, 44], ["Currículo.docx", 64_000, 58],
@@ -32,6 +47,8 @@ const exampleFiles: Record<string, [string, number, number][]> = {
     ["VID_20261220_163512.mp4", 86_400_000, 3], ["IMG_20261214_092755.jpg", 2_960_000, 9],
   ],
   "exemplo://primary/Pictures/Screenshots": [["Screenshot_20261221-213344.png", 640_000, 2], ["Screenshot_20261216-081902.png", 710_000, 7]],
+  "exemplo://primary/Pictures/Instagram": [["IMG_20261218_203011_442.jpg", 1_480_000, 6], ["IMG_20261209_114530_118.jpg", 1_310_000, 15]],
+  "exemplo://primary/Pictures": [["Convite da festa.png", 930_000, 11], [".nomedia", 0, 200]],
   "exemplo://primary/Music": [["Asa Branca.mp3", 5_900_000, 40], ["Aquarela.mp3", 6_700_000, 40]],
   "exemplo://primary/Movies": [["Aniversário da Lúcia.mp4", 212_000_000, 18]],
 };
@@ -40,7 +57,7 @@ const exampleSubfolders: Record<string, string[]> = {
   "exemplo://primary": ["Android", "DCIM", "Documents", "Download", "Movies", "Music", "Pictures", "Viagem"],
   "exemplo://primary/Viagem": ["Praia"],
   "exemplo://primary/DCIM": ["Camera"],
-  "exemplo://primary/Pictures": ["Screenshots", "WhatsApp"],
+  "exemplo://primary/Pictures": ["Instagram", "Screenshots", "WhatsApp"],
   "exemplo://primary/Pictures/WhatsApp": [],
   "exemplo://primary/Android": ["media"],
   "exemplo://primary/Android/media": ["com.whatsapp"],
@@ -116,6 +133,46 @@ export function exampleList(uri: string): Entry[] {
       };
     }),
   );
+}
+
+/** What is found under some folders of the example, as the phone finds it. */
+export function exampleFind(find: Find): Entry[] {
+  const found: Entry[] = [];
+  const walk = (uri: string) => {
+    for (const entry of exampleList(uri)) {
+      if (entry.name === find.skip || (!find.hidden && isHiddenName(entry.name))) continue;
+      if (entry.isFolder) walk(entry.uri);
+      if (entry.isFolder && (!find.query || find.extensions.length > 0)) continue;
+      if (find.extensions.length > 0 && !find.extensions.includes(extensionOf(entry.name))) continue;
+      if (find.query && !matchesName(entry.name, find.query)) continue;
+      found.push(entry);
+    }
+  };
+  for (const root of new Set(find.roots)) if (exampleTree.has(root)) walk(root);
+  return sortEntries(found, find.order).slice(0, find.limit);
+}
+
+/** The space and the number of files of each group of endings in the example. */
+export function exampleSpace(rootUri: string, groups: string[][]): SpaceByKind {
+  // The example phone is far fuller than its few files: each stands for many like it.
+  const SCALE = 46;
+  const sizes = groups.map(() => 0);
+  const counts = groups.map(() => 0);
+  const walk = (uri: string) => {
+    for (const node of exampleTree.get(uri) ?? []) {
+      if (isHiddenName(node.name)) continue;
+      if (node.isFolder) {
+        walk(`${uri}/${node.name}`);
+        continue;
+      }
+      const group = groups.findIndex((extensions) => extensions.includes(extensionOf(node.name)));
+      if (group < 0) continue;
+      sizes[group] = (sizes[group] ?? 0) + node.size * SCALE;
+      counts[group] = (counts[group] ?? 0) + 1;
+    }
+  };
+  walk(rootUri);
+  return { sizes, counts };
 }
 
 /** A small drawn landscape standing for a photo of the example, different for each name. */

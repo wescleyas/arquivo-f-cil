@@ -1,22 +1,39 @@
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ListRenderItem } from "react-native";
-import { BackHandler, FlatList, Platform, View } from "react-native";
+import { BackHandler, FlatList, KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EntryItem } from "@/components/files/EntryItem";
 import { EXTRACT_BAR_HEIGHT, ExtractBar } from "@/components/files/ExtractBar";
 import { FolderEmpty, FolderError, FolderLoading } from "@/components/files/FolderStates";
 import { PASTE_BAR_HEIGHT, PasteBar } from "@/components/files/PasteBar";
+import { Pins } from "@/components/files/Pins";
 import { GridGap, RowDivider } from "@/components/files/rows";
+import { SearchBar } from "@/components/files/SearchBar";
 import { SELECTION_BAR_HEIGHT, SelectionBar } from "@/components/files/SelectionBar";
 import { HeaderActions } from "@/components/native/HeaderActions";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { detailsRoute } from "@/lib/details-route";
-import { openFile, pasteEntry, type OpenResult } from "@/lib/device-files";
-import { hasPreview, isZip, itemsLabel, pasteProblem, selectionTitle, toggleSelected, type Entry, type Pending } from "@/lib/files";
+import { collectionAt, openFile, pasteEntry, pinsAt, type OpenResult } from "@/lib/device-files";
+import {
+  hasPreview,
+  isSpread,
+  isZip,
+  itemsLabel,
+  parentOf,
+  pasteProblem,
+  selectionTitle,
+  toggleSelected,
+  type Collection,
+  type Entry,
+  type Order,
+  type Pending,
+  type Source,
+} from "@/lib/files";
 import { success, tick } from "@/lib/haptics";
 import { readable } from "@/lib/layout";
+import { orderNames, setOrder, toggleHidden, useListing } from "@/lib/listing";
 import { foldersChanged, setPending, usePending } from "@/lib/pending";
 import { space, useThemeColors } from "@/lib/theme";
 import { useExtract } from "@/lib/use-extract";
@@ -31,8 +48,13 @@ const openMessages: Partial<Record<OpenResult, string>> = {
   failed: "Nenhum aplicativo do celular abriu este arquivo",
 };
 
+const orders: Order[] = ["name", "date", "size"];
+
+/** What leads a list that is not in alphabetical order, so the person knows why. */
+const orderLines: Record<Order, string | null> = { name: null, date: "Mais novos primeiro", size: "Maiores primeiro" };
+
 export default function FolderScreen() {
-  const params = useLocalSearchParams<{ uri?: string; name?: string }>();
+  const params = useLocalSearchParams<{ uri?: string; name?: string; collection?: string; search?: string }>();
   const uri = params.uri ?? "";
   const name = params.name ?? "Pasta";
   const insets = useSafeAreaInsets();
@@ -40,10 +62,37 @@ export default function FolderScreen() {
   const router = useRouter();
   const toast = useToast();
   const mode = useViewMode();
-  const { state, entries, retry } = useFolderEntries(uri);
+  const listing = useListing();
+
+  // The search of this folder and of everything inside it: what is typed is looked for a moment after the typing stops.
+  const [searching, setSearching] = useState(params.search === "1");
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const wait = setTimeout(() => setQuery(text.trim()), 250);
+    return () => clearTimeout(wait);
+  }, [text]);
+
+  const gathered = useMemo(() => (params.collection ? collectionAt(params.collection) : null), [params.collection]);
+  const source = useMemo<Source>(
+    () => ({ uri, collection: params.collection || undefined, query: searching && query ? query : undefined }),
+    [params.collection, query, searching, uri],
+  );
+  // A gathering or a search brings files from many folders: nothing is created or pasted into it.
+  const spread = isSpread(source);
+  const recent = gathered?.show === "recent";
+  const { state, entries: read, retry } = useFolderEntries(source);
+  // Pictures and Movies lead with gatherings from elsewhere; a folder they already stand for is not listed twice.
+  const pins = useMemo(() => (spread ? [] : pinsAt(uri)), [spread, uri]);
+  const entries = useMemo(() => {
+    if (pins.length === 0) return read;
+    const stood = new Set(pins.flatMap((pin) => pin.roots));
+    return read.filter((entry) => !stood.has(entry.uri));
+  }, [pins, read]);
   const [busy, setBusy] = useState(false);
-  const pending = usePending();
-  const { extracting, extract, offer } = useExtract(uri, entries);
+  const waiting = usePending();
+  const pending = spread ? null : waiting;
+  const { extracting, extract, offer } = useExtract(spread ? null : entries);
 
   // The addresses being selected; null while the folder is simply being browsed.
   const [selection, setSelection] = useState<string[] | null>(null);
@@ -77,13 +126,16 @@ export default function FolderScreen() {
       }
       // A photo or a video opens here, among the others of its folder.
       if (hasPreview(entry.name)) {
-        router.push({ pathname: "/viewer", params: { folder: uri, uri: entry.uri } });
+        router.push({
+          pathname: "/viewer",
+          params: { folder: uri, uri: entry.uri, collection: source.collection ?? "", query: source.query ?? "" },
+        });
         return;
       }
       const message = openMessages[await openFile(entry)];
       if (message) toast.show({ message });
     },
-    [offer, router, toast, uri],
+    [offer, router, source.collection, source.query, toast, uri],
   );
 
   const select = useCallback((entry: Entry) => {
@@ -98,12 +150,11 @@ export default function FolderScreen() {
       setPending({
         mode,
         items: targets.map((entry) => ({ uri: entry.uri, name: entry.name, isFolder: entry.isFolder })),
-        parentUri: uri,
       });
       setSelection(null);
       toast.show({ message: "Abra a pasta de destino e toque em Colar aqui" });
     },
-    [toast, uri],
+    [toast],
   );
 
   const rename = useCallback(
@@ -111,21 +162,35 @@ export default function FolderScreen() {
       setSelection(null);
       router.push({
         pathname: "/rename",
-        params: { uri: entry.uri, parentUri: uri, name: entry.name, folder: entry.isFolder ? "1" : "" },
+        params: { uri: entry.uri, parentUri: parentOf(entry.uri), name: entry.name, folder: entry.isFolder ? "1" : "" },
       });
+    },
+    [router],
+  );
+
+  const clearSelection = useCallback(() => setSelection(null), []);
+  const remove = useRemove(clearSelection);
+
+  const openPin = useCallback(
+    (pin: Collection) => {
+      tick();
+      router.push({ pathname: "/folder", params: { uri: pin.roots[0] ?? uri, name: pin.label, collection: pin.key } });
     },
     [router, uri],
   );
 
-  const clearSelection = useCallback(() => setSelection(null), []);
-  const remove = useRemove(uri, clearSelection);
+  const closeSearch = useCallback(() => {
+    setSearching(false);
+    setText("");
+    setQuery("");
+  }, []);
 
   const details = useCallback(
     (entry: Entry) => {
       setSelection(null);
-      router.push(detailsRoute(entry, uri));
+      router.push(detailsRoute(entry, parentOf(entry.uri)));
     },
-    [router, uri],
+    [router],
   );
 
   const paste = useCallback(async () => {
@@ -179,6 +244,7 @@ export default function FolderScreen() {
         mode={mode}
         selecting={selecting}
         selected={selected.has(item.uri)}
+        spread={spread}
         onPress={open}
         onSelect={select}
         onRename={rename}
@@ -188,12 +254,34 @@ export default function FolderScreen() {
         onExtract={extract}
       />
     ),
-    [chooseOne, details, extract, mode, open, removeOne, rename, select, selected, selecting],
+    [chooseOne, details, extract, mode, open, removeOne, rename, select, selected, selecting, spread],
   );
+
+  // What leads the list: the folder's gatherings, then a line when the list is not a plain alphabetical folder.
+  const line = [spread && state.status === "ready" && entries.length > 0 ? `${entries.length} ${entries.length === 1 ? "item" : "itens"}` : null, recent ? orderLines.date : orderLines[listing.order]]
+    .filter(Boolean)
+    .join(" · ");
+  const lead =
+    pins.length > 0 || (line && entries.length > 0) ? (
+      <View>
+        {pins.length > 0 ? <Pins pins={pins} mode={mode} onOpen={openPin} /> : null}
+        {line && entries.length > 0 ? (
+          <View style={readable} className="px-margin pb-stack">
+            <Text className="text-[13px] font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {line}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    ) : undefined;
 
   return (
     // The list ends above the phone's own bar at the bottom, so nothing scrolls underneath it.
-    <View className="flex-1 bg-background" style={{ paddingBottom: insets.bottom }}>
+    <KeyboardAvoidingView
+      className="bg-background"
+      style={{ flex: 1, paddingBottom: insets.bottom }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
       <Stack.Screen
         options={{
           headerShown: true,
@@ -219,19 +307,41 @@ export default function FolderScreen() {
                 { icon: "xmark", label: "Cancelar seleção", onPress: () => setSelection(null) },
               ]
             : [
-                { icon: toggle.icon, label: toggle.label, onPress: toggleViewMode },
+                { icon: "magnifyingglass", label: "Buscar", onPress: () => setSearching(true) },
                 { icon: "checkmark.circle", label: "Selecionar", onPress: () => setSelection([]) },
                 {
-                  icon: "folder.badge.plus",
-                  android: "create_new_folder",
-                  label: "Nova pasta",
-                  onPress: () => router.push({ pathname: "/new-folder", params: { uri } }),
+                  icon: "ellipsis.circle",
+                  label: "Mais opções",
+                  menu: [
+                    ...(spread
+                      ? []
+                      : [
+                          {
+                            label: "Nova pasta",
+                            icon: "folder.badge.plus" as const,
+                            onPress: () => router.push({ pathname: "/new-folder", params: { uri } }),
+                          },
+                        ]),
+                    { label: toggle.label, icon: toggle.icon, onPress: toggleViewMode },
+                    // The recent files are always the newest first.
+                    ...(recent ? [] : orders)
+                      .filter((order) => order !== listing.order)
+                      .map((order) => ({ label: `Ordenar por ${orderNames[order]}`, icon: "arrow.up.arrow.down" as const, onPress: () => setOrder(order) })),
+                    listing.hidden
+                      ? { label: "Não mostrar itens ocultos", icon: "eye.slash" as const, onPress: toggleHidden }
+                      : { label: "Mostrar itens ocultos", icon: "eye" as const, onPress: toggleHidden },
+                  ],
                 },
               ]
         }
       />
+      {searching && !selecting ? (
+        <SearchBar value={text} placeholder={`Buscar em ${name}`} onChange={setText} onClose={closeSearch} />
+      ) : null}
       <FlatList
         key={mode}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={lead}
         data={entries}
         numColumns={grid ? 2 : 1}
         columnWrapperStyle={grid ? [readable, { gap: space.item, paddingHorizontal: space.margin }] : undefined}
@@ -250,8 +360,8 @@ export default function FolderScreen() {
             <FolderLoading />
           ) : state.status === "error" ? (
             <FolderError onRetry={retry} />
-          ) : (
-            <FolderEmpty />
+          ) : pins.length > 0 ? undefined : (
+            <FolderEmpty kind={source.query ? "search" : recent ? "recent" : gathered ? "gathered" : "folder"} />
           )
         }
         renderItem={renderItem}
@@ -272,6 +382,6 @@ export default function FolderScreen() {
       ) : pending ? (
         <PasteBar pending={pending} busy={busy} onCancel={() => setPending(null)} onPaste={() => void paste()} />
       ) : null}
-    </View>
+    </KeyboardAvoidingView>
   );
 }

@@ -5,8 +5,8 @@ import { Alert } from "react-native";
 
 import { useToast } from "@/components/ui/Toast";
 
-import { extractZip, isExample, type ExtractFailure } from "./device-files";
-import type { Entry } from "./files";
+import { extractZip, isExample, listFolder, type ExtractFailure } from "./device-files";
+import { parentOf, type Entry } from "./files";
 import { success, tick } from "./haptics";
 import { foldersChanged } from "./pending";
 
@@ -18,7 +18,8 @@ const failures: Record<ExtractFailure, string> = {
   failed: "Não foi possível extrair. O zip pode estar danificado ou protegido por senha.",
 };
 
-export function useExtract(folderUri: string, entries: Entry[]) {
+/** `entries` are the items of the folder on screen; null when the screen lists files from many folders. */
+export function useExtract(entries: Entry[] | null) {
   const router = useRouter();
   const toast = useToast();
   const [extracting, setExtracting] = useState<Extracting | null>(null);
@@ -26,10 +27,19 @@ export function useExtract(folderUri: string, entries: Entry[]) {
   const run = useCallback(
     async (entry: Entry) => {
       setExtracting({ name: entry.name, done: 0, total: 0 });
+      const folderUri = parentOf(entry.uri);
+      let existing = entries;
+      if (!existing) {
+        try {
+          existing = listFolder(folderUri, { order: "name", hidden: true });
+        } catch {
+          existing = [];
+        }
+      }
       const result = await extractZip(
         entry,
         folderUri,
-        entries.map((item) => item.name),
+        existing.map((item) => item.name),
         (progress) => setExtracting({ name: entry.name, ...progress }),
       );
       setExtracting(null);
@@ -47,7 +57,7 @@ export function useExtract(folderUri: string, entries: Entry[]) {
         },
       });
     },
-    [entries, folderUri, router, toast],
+    [entries, router, toast],
   );
 
   /** Extracts right away: the person asked for it by name in the item's menu. */

@@ -1,8 +1,9 @@
-// What a folder holds, read again whenever something in the app changes a folder.
+// What a folder screen lists, read again whenever something in the app changes a folder or the way folders are listed.
 import { useEffect, useState } from "react";
 
-import { readFolder } from "./device-files";
-import { keepKnown, type Entry } from "./files";
+import { readSource } from "./device-files";
+import { keepKnown, sourceKey, type Entry, type Source } from "./files";
+import { useListing } from "./listing";
 import { useFoldersVersion } from "./pending";
 
 export type FolderState = { status: "loading" } | { status: "ready"; entries: Entry[] } | { status: "error" };
@@ -11,44 +12,51 @@ export type FolderState = { status: "loading" } | { status: "ready"; entries: En
 const remembered = new Map<string, Entry[]>();
 const REMEMBERED_FOLDERS = 40;
 
-function remember(uri: string, entries: Entry[]) {
-  remembered.delete(uri);
-  remembered.set(uri, entries);
+function remember(key: string, entries: Entry[]) {
+  remembered.delete(key);
+  remembered.set(key, entries);
   const oldest = remembered.keys().next();
   if (remembered.size > REMEMBERED_FOLDERS && !oldest.done) remembered.delete(oldest.value);
 }
 
-export function useFolderEntries(uri: string) {
-  const [state, setState] = useState<FolderState>(() => {
-    const entries = remembered.get(uri);
-    return entries ? { status: "ready", entries } : { status: "loading" };
-  });
+export function useFolderEntries(source: Source) {
+  const listing = useListing();
+  const { uri, collection, query } = source;
+  const key = `${sourceKey(source)}|${listing.order}|${listing.hidden ? 1 : 0}`;
+  const [state, setState] = useState<{ key: string; value: FolderState }>(() => ({ key, value: { status: "loading" } }));
   const [attempt, setAttempt] = useState(0);
   const version = useFoldersVersion();
 
   useEffect(() => {
     let live = true;
-    readFolder(uri)
+    const set = (value: FolderState) => {
+      if (live) setState((current) => (current.key === key && current.value.status === "ready" && value.status === "ready" && current.value.entries === value.entries ? current : { key, value }));
+    };
+    readSource({ uri, collection, query }, listing)
       .then((read) => {
         // What did not change keeps the objects the screen already drew, so only the difference is drawn.
-        const entries = keepKnown(remembered.get(uri), read);
-        remember(uri, entries);
-        if (live) setState((current) => (current.status === "ready" && current.entries === entries ? current : { status: "ready", entries }));
+        const entries = keepKnown(remembered.get(key), read);
+        remember(key, entries);
+        set({ status: "ready", entries });
       })
       .catch(() => {
-        remembered.delete(uri);
-        if (live) setState({ status: "error" });
+        remembered.delete(key);
+        set({ status: "error" });
       });
     return () => {
       live = false;
     };
-  }, [uri, attempt, version]);
+  }, [uri, collection, query, key, listing, attempt, version]);
+
+  // Another folder, search or order shows what is remembered of it, or the wait, never the list before.
+  const known = remembered.get(key);
+  const shown: FolderState = state.key === key && (state.value.status !== "loading" || !known) ? state.value : known ? { status: "ready", entries: known } : { status: "loading" };
 
   return {
-    state,
-    entries: state.status === "ready" ? state.entries : [],
+    state: shown,
+    entries: shown.status === "ready" ? shown.entries : [],
     retry: () => {
-      setState({ status: "loading" });
+      setState({ key, value: { status: "loading" } });
       setAttempt((value) => value + 1);
     },
   };

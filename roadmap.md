@@ -14,10 +14,12 @@
 - [x] Tela inicial sem rolagem, tamanho e quantidade de itens no lugar de "Pasta" e visualizador de fotos e vídeos no aplicativo de celular.
 - [x] Aviso de versão nova no aplicativo de celular, com endereço fixo de instalação.
 - [x] Ligar o aviso de versão nova ao repositório público wescleyas/arquivo-f-cil.
-- [ ] Publicar a primeira versão (release) no GitHub com o arquivo de instalação (depende do usuário).
 - [ ] Conferir o visualizador, os tamanhos das pastas e a tela inicial em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
 
 - [x] Pastas da tela inicial em ordem alfabética; leitura e ordenação das pastas fora da tela, e tamanhos guardados entre uma abertura e outra.
 - [ ] Conferir a ordem e a rapidez das pastas grandes em um celular Android real (depende de instalar o aplicativo de novo em um aparelho).
 - [x] Atalho do WhatsApp na tela inicial, opções (copiar, mover, renomear, excluir, detalhes) no visualizador de fotos e vídeos, tela de detalhes e número da versão na tela inicial (versão 1.2.0).
 - [ ] Conferir em um celular Android real se o atalho do WhatsApp aparece e se a instalação da versão nova entra por cima da anterior (depende de instalar o aplicativo em um aparelho).
+- [x] Busca, ordenação, Recentes, lixeira, espaço por tipo, itens ocultos e as novas opções dentro de Imagens, Vídeos e Documentos (versão 1.3.0).
+- [ ] Conferir em um celular Android real a busca, os Recentes, a lixeira (excluir e restaurar) e o espaço por tipo (depende de instalar a versão 1.3.0 em um aparelho).
+- [ ] Publicar no GitHub a release 1.3.0 com o arquivo de instalação (depende de uma ligação com o GitHub que o usuário não pode criar neste espaço de trabalho, ou de ele publicar pelo site do GitHub).

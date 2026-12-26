@@ -19,7 +19,11 @@ export const kindSymbols: Record<Kind, Symbol> = {
 const placeSymbols: Record<string, Symbol> = {
   root: symbolProps("iphone"),
   download: symbolProps("square.and.arrow.down"),
-  camera: symbolProps("camera"),
+  "images-camera": symbolProps("camera"),
+  "videos-camera": symbolProps("camera"),
+  "images-download": symbolProps("square.and.arrow.down"),
+  "images-instagram": symbolProps("heart"),
+  "images-screenshots": symbolProps("iphone"),
   pictures: symbolProps("photo", { android: "image" }),
   movies: symbolProps("film", { android: "movie" }),
   music: symbolProps("music.note"),
@@ -31,7 +35,11 @@ const placeSymbols: Record<string, Symbol> = {
 // The hue each shortcut borrows, so the home screen and the folders speak the same colors.
 const placeKinds: Record<string, Kind> = {
   download: "archive",
-  camera: "image",
+  "images-camera": "image",
+  "images-download": "image",
+  "images-instagram": "image",
+  "images-screenshots": "image",
+  "videos-camera": "video",
   pictures: "image",
   movies: "video",
   music: "audio",

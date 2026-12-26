@@ -11,7 +11,7 @@ import { ZoomImage } from "@/components/viewer/ZoomImage";
 import { useToast } from "@/components/ui/Toast";
 import { openFile, type OpenResult } from "@/lib/device-files";
 import { detailsRoute } from "@/lib/details-route";
-import { followIndex, kindOf, mediaOf, viewerPosition, type Entry, type Pending } from "@/lib/files";
+import { followIndex, kindOf, mediaOf, parentOf, viewerPosition, type Entry, type Pending, type Source } from "@/lib/files";
 import { tick } from "@/lib/haptics";
 import { setPending } from "@/lib/pending";
 import { viewerColors } from "@/lib/theme";
@@ -24,16 +24,21 @@ const outsideMessages: Partial<Record<OpenResult, string>> = {
   failed: "Nenhum aplicativo do celular abriu este arquivo",
 };
 
-/** The photos and videos of a folder, one per screen: swiped from one to the next, zoomed and played right here. */
+/** The photos and videos of a folder, or of whatever list the person came from, one per screen: swiped from one to the next, zoomed and played right here. */
 export default function ViewerScreen() {
-  const params = useLocalSearchParams<{ folder?: string; uri?: string }>();
+  const params = useLocalSearchParams<{ folder?: string; uri?: string; collection?: string; query?: string }>();
   const router = useRouter();
   const toast = useToast();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const folder = params.folder ?? "";
   const list = useRef<FlatList<Entry>>(null);
-  const { entries, state } = useFolderEntries(folder);
+  // The same list the person was looking at: a folder, a gathering or the results of a search.
+  const source = useMemo<Source>(
+    () => ({ uri: folder, collection: params.collection || undefined, query: params.query || undefined }),
+    [folder, params.collection, params.query],
+  );
+  const { entries, state } = useFolderEntries(source);
   const media = useMemo(() => mediaOf(entries), [entries]);
   const first = Math.max(0, media.findIndex((entry) => entry.uri === params.uri));
   const [index, setIndex] = useState<number | null>(null);
@@ -41,7 +46,7 @@ export default function ViewerScreen() {
   const [zoomed, setZoomed] = useState(false);
   const at = Math.min(index ?? first, Math.max(0, media.length - 1));
   const current = media[at];
-  const remove = useRemove(folder);
+  const remove = useRemove();
 
   // After a rename or a deletion the folder is read again: the viewer stays on the same file, under its new name too.
   const shown = useRef<{ uris: string[]; at: number }>({ uris: [], at: 0 });
@@ -107,14 +112,14 @@ export default function ViewerScreen() {
   const choose = (mode: Pending["mode"]) => {
     if (!current) return;
     tick();
-    setPending({ mode, items: [{ uri: current.uri, name: current.name, isFolder: false }], parentUri: folder });
+    setPending({ mode, items: [{ uri: current.uri, name: current.name, isFolder: false }] });
     toast.show({ message: "Abra a pasta de destino e toque em Colar aqui" });
     router.back();
   };
 
   const rename = () => {
     if (!current) return;
-    router.push({ pathname: "/rename", params: { uri: current.uri, parentUri: folder, name: current.name, folder: "" } });
+    router.push({ pathname: "/rename", params: { uri: current.uri, parentUri: parentOf(current.uri), name: current.name, folder: "" } });
   };
 
   return (
@@ -152,7 +157,7 @@ export default function ViewerScreen() {
           position={current ? viewerPosition(at, media.length) : ""}
           onClose={() => router.back()}
           onDetails={() => {
-            if (current) router.push(detailsRoute(current, folder));
+            if (current) router.push(detailsRoute(current, parentOf(current.uri)));
           }}
           onOpenOutside={() => void openOutside()}
         />
