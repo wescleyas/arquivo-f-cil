@@ -270,6 +270,8 @@ const mimes: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic",
   mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac", opus: "audio/ogg", amr: "audio/amr",
   mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
+  // Without its own type the phone does not know an installer is meant, and offers nothing that installs it.
+  apk: "application/vnd.android.package-archive",
   pdf: "application/pdf", zip: "application/zip", txt: "text/plain", csv: "text/csv",
   doc: "application/msword", xls: "application/vnd.ms-excel",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

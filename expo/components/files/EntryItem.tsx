@@ -21,6 +21,8 @@ type Props = EntryActions & {
   onSelect: (entry: Entry) => void;
 };
 
+const held = () => {};
+
 /**
  * A file or folder inside a folder, as a line or as a tile, with its size or number of items, date and actions. Drawn again only
  * when something about it changes, so a long folder scrolls and selects without redrawing every item.
@@ -48,8 +50,9 @@ export const EntryItem = memo(function EntryItem({ entry, mode, selecting, selec
     label: selecting ? `Selecionar ${entry.name}` : `Abrir ${entry.name}`,
     selected: selecting ? selected : undefined,
     onPress: () => (selecting ? onSelect(entry) : onPress(entry)),
-    // Holding an item starts the selection with it.
-    onLongPress: selecting ? undefined : () => onSelect(entry),
+    // Holding an item starts the selection with it. While selecting, holding still counts as holding: without a long press
+    // of its own, lifting the finger would be read as a tap and take the item straight out of the selection it just started.
+    onLongPress: selecting ? held : () => onSelect(entry),
     trailing: selecting ? <SelectMark selected={selected} /> : <EntryMenu entry={entry} {...actions} />,
   };
   if (mode === "grid") return <ItemTile {...shared} subtitle={size} />;

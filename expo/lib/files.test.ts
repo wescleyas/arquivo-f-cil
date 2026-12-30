@@ -254,6 +254,8 @@ describe("WhatsApp, visualizador e detalhes", () => {
   test("detalhes dizem o tipo, a data e o local em palavras", () => {
     expect(kindOf("PTT-20261224-WA0001.opus")).toBe("audio");
     expect(mimeOf("PTT-20261224-WA0001.opus")).toBe("audio/ogg");
+    // An installer is handed over as one, so the phone offers to install it.
+    expect(mimeOf("arquivo-facil.apk")).toBe("application/vnd.android.package-archive");
     expect(kindLabel("Praia.JPG")).toBe("Imagem (JPG)");
     expect(kindLabel("Contrato.pdf")).toBe("PDF");
     expect(kindLabel("Viagem", true)).toBe("Pasta");

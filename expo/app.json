@@ -2,7 +2,7 @@
   "expo": {
     "name": "Arquivo Fácil",
     "slug": "p90db6075d1a44f5c9a73c050f0e3a939",
-    "version": "1.5.2",
+    "version": "1.5.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -35,9 +35,10 @@
     "android": {
       "package": "app.arquivofacil.fmwqfg",
       "permissions": [
-        "android.permission.MANAGE_EXTERNAL_STORAGE"
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
-      "versionCode": 9
+      "versionCode": 10
     }
   }
 }
